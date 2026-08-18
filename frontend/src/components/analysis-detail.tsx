@@ -14,24 +14,26 @@ import {
 } from "@/components/ui/card";
 import { Meter, Separator } from "@/components/ui/misc";
 import {
-  AVAILABILITY_COPY,
   CONFIDENCE_COPY,
   counted,
-  DAYS,
   DIFFICULTY_COPY,
   EVIDENCE_LEVEL_COPY,
   money,
+  moneyOrUnknown,
   ORIGIN_COPY,
   ORIGIN_SHORT,
   percent,
+  percentOrUnknown,
   qualityLabel,
   relativeDate,
   RISK_COPY,
+  SEVERITY_COPY,
+  CRITICALITY_COPY,
   SOURCE_TYPE_COPY,
   SOURCES,
   WEBSITES,
 } from "@/lib/format";
-import type { AnalysisResult, FailureMode, ValueOrigin } from "@/lib/types";
+import type { AnalysisResult, ComponentView } from "@/lib/types";
 
 export function AnalysisDetail({ result }: { result: AnalysisResult }) {
   const hasModes = result.failure_modes.length > 0;
@@ -75,7 +77,7 @@ export function AnalysisDetail({ result }: { result: AnalysisResult }) {
         </div>
       )}
 
-      {hasModes && <FailureModesCard result={result} />}
+      {result.components.length > 0 && <ComponentsCard result={result} />}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <RiskCard result={result} />
@@ -106,6 +108,187 @@ export function AnalysisDetail({ result }: { result: AnalysisResult }) {
     </div>
   );
 }
+
+function ComponentsCard({ result }: { result: AnalysisResult }) {
+  const known = result.components.filter((component) => component.risk_score !== null);
+  const unknown = result.components.filter((component) => component.risk_score === null);
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <Wrench className="size-4 text-muted-foreground" aria-hidden />
+          Rozbor po dieloch
+        </CardTitle>
+        <CardDescription>
+          {known.length} z {result.components.length} dielov má konkrétne údaje.
+          Diely bez údajov sú uvedené tiež — ich neznalosť je informácia.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-5">
+        {known.map((component, index) => (
+          <div key={component.slug}>
+            {index > 0 && <Separator className="mb-5" />}
+            <ComponentRow component={component} currency={result.economics.currency} />
+          </div>
+        ))}
+
+        {unknown.length > 0 && (
+          <div className="rounded-md border border-border bg-muted/30 p-4">
+            <p className="text-sm font-medium">Diely, o ktorých nemáme údaje</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Nič sme o nich nenašli. Neznamená to, že sú spoľahlivé — len to, že
+              o nich nevieme.
+            </p>
+            <ul className="mt-3 flex flex-wrap gap-1.5">
+              {unknown.map((component) => (
+                <li key={component.slug}>
+                  <Badge variant="outline" title={component.notes ?? undefined}>
+                    {component.name}
+                  </Badge>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function ComponentRow({
+  component,
+  currency,
+}: {
+  component: ComponentView;
+  currency: string;
+}) {
+  const tone =
+    component.risk_score === null
+      ? "data"
+      : component.risk_score >= 50
+        ? "negative"
+        : component.risk_score >= 25
+          ? "caution"
+          : "positive";
+
+  return (
+    <article className="space-y-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="font-medium">{component.name}</h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">{component.role}</p>
+        </div>
+        <div className="text-right">
+          <p className="text-lg font-semibold tabular-nums">
+            {component.risk_score === null
+              ? "—"
+              : `${component.risk_score.toFixed(0)}/100`}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {CRITICALITY_COPY[component.criticality] ?? component.criticality}
+          </p>
+        </div>
+      </div>
+
+      {component.risk_score !== null && (
+        <Meter
+          value={component.risk_score / 100}
+          label={`Riziko: ${component.name}`}
+          tone={tone}
+        />
+      )}
+
+      <dl className="grid gap-3 text-xs sm:grid-cols-3">
+        <div>
+          <dt className="text-muted-foreground">Šanca za obdobie</dt>
+          <dd className="font-medium tabular-nums">
+            {percentOrUnknown(component.failure_probability)}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-muted-foreground">Zvyčajná oprava</dt>
+          <dd className="font-medium tabular-nums">
+            {component.cost ? moneyOrUnknown(component.cost.typical, currency) : "—"}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-muted-foreground">Spoľahlivosť údajov</dt>
+          <dd className="font-medium tabular-nums">{percent(component.confidence)}</dd>
+        </div>
+      </dl>
+
+      {component.failures.length > 0 && (
+        <ul className="space-y-2">
+          {component.failures.map((failure) => (
+            <li
+              key={failure.name}
+              className="rounded-md border border-border/60 px-3 py-2 text-sm"
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <span className="font-medium">{failure.name}</span>
+                <span className="tabular-nums text-muted-foreground">
+                  {failure.cost
+                    ? `${money(failure.cost.minimum, currency)}–${money(failure.cost.maximum, currency)}`
+                    : "cena neznáma"}
+                </span>
+              </div>
+              {failure.description && (
+                <p className="mt-1 text-xs text-muted-foreground">{failure.description}</p>
+              )}
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <Badge variant="outline">
+                  {SEVERITY_COPY[failure.severity] ?? failure.severity}
+                </Badge>
+                <Badge
+                  variant={
+                    failure.window_probability === null
+                      ? "outline"
+                      : failure.probability_origin === "sourced"
+                        ? "data"
+                        : "caution"
+                  }
+                  title={ORIGIN_COPY[failure.probability_origin]}
+                >
+                  {failure.window_probability === null
+                    ? "pravdepodobnosť neznáma"
+                    : `${percent(failure.window_probability)} · ${ORIGIN_SHORT[failure.probability_origin]}`}
+                </Badge>
+                {failure.repair_difficulty && (
+                  <Badge variant="outline">
+                    {DIFFICULTY_COPY[failure.repair_difficulty] ?? failure.repair_difficulty}
+                  </Badge>
+                )}
+              </div>
+              {failure.citations.length > 0 && (
+                <ul className="mt-2 flex flex-wrap gap-1.5">
+                  {failure.citations.map((citation) => (
+                    <li key={citation.url}>
+                      <a
+                        href={citation.url}
+                        target="_blank"
+                        rel="noopener noreferrer nofollow"
+                        className="inline-flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+                      >
+                        {citation.domain}
+                        <ExternalLink className="size-2.5" aria-hidden />
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {component.notes && (
+        <p className="text-xs text-muted-foreground">{component.notes}</p>
+      )}
+    </article>
+  );
+}
+
 
 function ProductCard({ result }: { result: AnalysisResult }) {
   const { product } = result;
@@ -151,122 +334,6 @@ function ProductCard({ result }: { result: AnalysisResult }) {
   );
 }
 
-function FailureModesCard({ result }: { result: AnalysisResult }) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Wrench className="size-4 text-muted-foreground" aria-hidden />
-          Čo sa zvyčajne pokazí
-        </CardTitle>
-        <CardDescription>
-          Zoradené podľa toho, koľko každá porucha pridáva k očakávaným výdavkom.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-5">
-        {result.failure_modes.map((mode, index) => (
-          <div key={mode.slug}>
-            {index > 0 && <Separator className="mb-5" />}
-            <FailureModeRow mode={mode} currency={result.economics.currency} />
-          </div>
-        ))}
-      </CardContent>
-    </Card>
-  );
-}
-
-function FailureModeRow({
-  mode,
-  currency,
-}: {
-  mode: FailureMode;
-  currency: string;
-}) {
-  return (
-    <article className="space-y-3">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="font-medium">{mode.name}</h3>
-          {mode.description && (
-            <p className="mt-1 text-pretty text-sm text-muted-foreground">
-              {mode.description}
-            </p>
-          )}
-        </div>
-        <div className="text-right">
-          <p className="text-lg font-semibold tabular-nums">
-            {money(mode.cost.typical, currency)}
-          </p>
-          <p className="text-xs text-muted-foreground tabular-nums">
-            {money(mode.cost.minimum, currency)}–{money(mode.cost.maximum, currency)}
-          </p>
-        </div>
-      </div>
-
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <div className="mb-1.5 flex items-baseline justify-between text-xs">
-            <span className="text-muted-foreground">Šanca za obdobie</span>
-            <span className="font-medium tabular-nums">
-              {percent(mode.window_probability)}
-            </span>
-          </div>
-          <Meter
-            value={mode.window_probability}
-            label={`Pravdepodobnosť: ${mode.name}`}
-          />
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <OriginBadge origin={mode.cost.origin} label="cena" />
-          <OriginBadge origin={mode.probability_origin} label="pravdepodobnosť" />
-          {mode.repair_difficulty && (
-            <Badge variant="outline">
-              {DIFFICULTY_COPY[mode.repair_difficulty] ?? mode.repair_difficulty}
-            </Badge>
-          )}
-          {mode.typical_repair_days != null && (
-            <Badge variant="outline">
-              ~{counted(mode.typical_repair_days, ...DAYS)}
-            </Badge>
-          )}
-          {mode.parts_availability && (
-            <Badge variant="outline">
-              {AVAILABILITY_COPY[mode.parts_availability] ?? mode.parts_availability}
-            </Badge>
-          )}
-        </div>
-      </div>
-
-      {mode.citations.length > 0 && (
-        <ul className="flex flex-wrap gap-2">
-          {mode.citations.map((citation) => (
-            <li key={`${mode.slug}-${citation.url}`}>
-              <a
-                href={citation.url}
-                target="_blank"
-                rel="noopener noreferrer nofollow"
-                className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
-              >
-                {citation.domain}
-                <ExternalLink className="size-3" aria-hidden />
-              </a>
-            </li>
-          ))}
-        </ul>
-      )}
-    </article>
-  );
-}
-
-function OriginBadge({ origin, label }: { origin: ValueOrigin; label: string }) {
-  const variant = origin === "sourced" ? "data" : origin === "derived" ? "default" : "caution";
-  return (
-    <Badge variant={variant} title={ORIGIN_COPY[origin]}>
-      {label}: {ORIGIN_SHORT[origin]}
-    </Badge>
-  );
-}
-
 function RiskCard({ result }: { result: AnalysisResult }) {
   const { risk, economics } = result;
   const tone =
@@ -287,30 +354,56 @@ function RiskCard({ result }: { result: AnalysisResult }) {
       <CardContent className="space-y-4">
         <div className="flex items-end justify-between">
           <p className="text-4xl font-semibold tabular-nums">
-            {risk.score.toFixed(0)}
-            <span className="ml-1 text-base font-normal text-muted-foreground">
-              /100
-            </span>
+            {risk.score === null ? (
+              <span className="text-2xl text-muted-foreground">Nevieme určiť</span>
+            ) : (
+              <>
+                {risk.score.toFixed(0)}
+                <span className="ml-1 text-base font-normal text-muted-foreground">
+                  /100
+                </span>
+              </>
+            )}
           </p>
-          <Badge
-            variant={tone === "positive" ? "positive" : tone === "caution" ? "caution" : "negative"}
-          >
-            {RISK_COPY[risk.band]}
-          </Badge>
+          {risk.band !== null && (
+            <Badge
+              variant={
+                tone === "positive" ? "positive" : tone === "caution" ? "caution" : "negative"
+              }
+            >
+              {RISK_COPY[risk.band]}
+            </Badge>
+          )}
         </div>
-        <Meter value={risk.score / 100} label="Riziko vlastníctva" tone={tone} />
+        {/* No meter when the score is unknown: a bar at zero would read as
+            "no risk", which is the opposite of "we do not know". */}
+        {risk.score !== null && (
+          <Meter value={risk.score / 100} label="Riziko vlastníctva" tone={tone} />
+        )}
+        {risk.score === null && (
+          <p className="rounded-md border border-caution/40 bg-caution/[0.06] p-3 text-sm text-caution">
+            Nemáme dosť údajov o dieloch, aby sme riziko vyčíslili. Nižšie je
+            vidieť, čo o jednotlivých dieloch vieme a čo nie.
+          </p>
+        )}
+        {risk.score !== null && risk.coverage < 1 && (
+          <p className="text-xs text-muted-foreground">
+            Skóre vychádza z {percent(risk.coverage)} dielov (vážené dôležitosťou).
+            Zvyšné diely sú neznáme.
+          </p>
+        )}
 
         <dl className="grid gap-3 pt-2 text-sm sm:grid-cols-2">
           <div>
             <dt className="text-muted-foreground">Priemerná oprava, keď nastane</dt>
             <dd className="font-medium tabular-nums">
-              {money(economics.average_repair_cost, economics.currency)}
+              {moneyOrUnknown(economics.average_repair_cost, economics.currency)}
             </dd>
           </div>
           <div>
             <dt className="text-muted-foreground">Najdrahšia jednotlivá oprava</dt>
             <dd className="font-medium tabular-nums">
-              {money(economics.worst_case_repair_cost, economics.currency)}
+              {moneyOrUnknown(economics.worst_case_repair_cost, economics.currency)}
             </dd>
           </div>
           {economics.break_even_probability != null && (
@@ -396,9 +489,10 @@ function ConfidenceCard({ result }: { result: AnalysisResult }) {
 }
 
 function SourcesCard({ result }: { result: AnalysisResult }) {
-  // Nothing here backs a figure when the answer came from the estimate, so the
-  // card must not claim the numbers trace to these pages.
+  // The card must not claim the numbers trace to these pages when the numbers
+  // are estimates, or when there are no numbers at all.
   const isEstimate = result.confidence.evidence_level === "modelled";
+  const hasNumbers = result.components.some((component) => component.risk_score !== null);
 
   if (result.sources.length === 0) {
     return (
@@ -418,9 +512,11 @@ function SourcesCard({ result }: { result: AnalysisResult }) {
       <CardHeader>
         <CardTitle>Zdroje</CardTitle>
         <CardDescription>
-          {isEstimate
-            ? "Tieto stránky sme našli, ale nebola v nich cena opravy, ktorú by sme mohli použiť. Čísla vyššie sú odhad."
-            : "Každé číslo vyššie sa dá dohľadať na jednej z týchto stránok."}
+          {!hasNumbers
+            ? "Tieto stránky sme našli, ale nebolo v nich nič, z čoho by sa dala vyčísliť oprava."
+            : isEstimate
+              ? "Tieto stránky sme našli, ale nebola v nich cena opravy, ktorú by sme mohli použiť. Čísla vyššie sú odhad."
+              : "Každé číslo vyššie sa dá dohľadať na jednej z týchto stránok."}
         </CardDescription>
       </CardHeader>
       <CardContent>

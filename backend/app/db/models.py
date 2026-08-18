@@ -222,11 +222,14 @@ class Analysis(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     currency: Mapped[str] = mapped_column(sa.String(3), default="EUR", nullable=False)
 
     verdict: Mapped[str] = mapped_column(sa.String(32), nullable=False)
-    expected_repair_cost: Mapped[float] = mapped_column(sa.Float, nullable=False)
-    average_repair_cost: Mapped[float] = mapped_column(sa.Float, nullable=False)
-    worst_case_repair_cost: Mapped[float] = mapped_column(sa.Float, nullable=False)
-    failure_probability: Mapped[float] = mapped_column(sa.Float, nullable=False)
-    risk_score: Mapped[float] = mapped_column(sa.Float, nullable=False)
+    # Nullable because every one of these can be genuinely unknown. NOT NULL
+    # forced a 0 into the row, and 0 is a claim — that the repair is free and the
+    # failure never happens — not an absence of one.
+    expected_repair_cost: Mapped[float | None] = mapped_column(sa.Float, nullable=True)
+    average_repair_cost: Mapped[float | None] = mapped_column(sa.Float, nullable=True)
+    worst_case_repair_cost: Mapped[float | None] = mapped_column(sa.Float, nullable=True)
+    failure_probability: Mapped[float | None] = mapped_column(sa.Float, nullable=True)
+    risk_score: Mapped[float | None] = mapped_column(sa.Float, nullable=True)
     confidence: Mapped[float] = mapped_column(sa.Float, nullable=False)
     evidence_level: Mapped[str] = mapped_column(sa.String(32), nullable=False)
 

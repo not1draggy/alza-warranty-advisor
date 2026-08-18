@@ -55,22 +55,59 @@ export interface FailureMode {
   citations: Citation[];
 }
 
+export type Criticality = "critical" | "major" | "minor";
+export type Severity = "low" | "moderate" | "high" | "critical";
+
+export interface ComponentFailureView {
+  name: string;
+  description: string | null;
+  /** null means unknown — never render it as 0. */
+  annual_probability: number | null;
+  window_probability: number | null;
+  probability_origin: ValueOrigin;
+  severity: Severity;
+  repair_difficulty: string | null;
+  cost: MoneyRange | null;
+  citations: Citation[];
+}
+
+export interface ComponentView {
+  slug: string;
+  name: string;
+  role: string;
+  criticality: Criticality;
+  failures: ComponentFailureView[];
+  /** null when the component carries no usable numbers. */
+  risk_score: number | null;
+  failure_probability: number | null;
+  cost: MoneyRange | null;
+  confidence: number;
+  notes: string | null;
+  citations: Citation[];
+}
+
 export interface Economics {
   currency: string;
-  expected_repair_cost: number;
-  average_repair_cost: number;
-  worst_case_repair_cost: number;
-  failure_probability: number;
+  /** null everywhere means unknown. Rendering these as 0 would claim the repair
+   *  is free and the failure never happens. */
+  expected_repair_cost: number | null;
+  average_repair_cost: number | null;
+  worst_case_repair_cost: number | null;
+  failure_probability: number | null;
   warranty_price: number;
-  net_value: number;
-  value_ratio: number;
+  net_value: number | null;
+  value_ratio: number | null;
   break_even_probability: number | null;
 }
 
 export interface RiskAssessment {
-  score: number;
-  band: RiskBand;
+  /** null means unknown — a 0 here would read as "this product is safe". */
+  score: number | null;
+  band: RiskBand | null;
   drivers: string[];
+  /** Share of the product, weighted by criticality, the score rests on. */
+  coverage: number;
+  unknown_components: string[];
 }
 
 export interface ConfidenceAssessment {
@@ -85,6 +122,9 @@ export interface ConfidenceAssessment {
 
 export interface ProductView {
   display_name: string;
+  product_category: string;
+  technology: string | null;
+  architecture_notes: string | null;
   manufacturer: string | null;
   category: string | null;
   model_number: string | null;
@@ -115,6 +155,7 @@ export interface AnalysisResult {
   query: string;
   warranty_years: number;
   product: ProductView;
+  components: ComponentView[];
   verdict: VerdictView;
   economics: Economics;
   risk: RiskAssessment;

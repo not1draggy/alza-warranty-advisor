@@ -74,10 +74,14 @@ clears on its own.
 ## How an analysis is produced
 
 ```
-  guard ──▶ cache ──▶ identify ──▶ plan queries ──▶ search ──▶ verify sources
-                                                                     │
-    persist ◀── compose ◀── quantify ◀── extract ◀── store + retrieve (RAG)
+  guard ─▶ cache ─▶ identify ─▶ classify ─▶ plan queries ─▶ search ─▶ verify
+                                                                        │
+    persist ◀─ compose ◀─ quantify ◀─ analyse components ◀─ store + retrieve
 ```
+
+Classification comes before anything else is asked, because it decides which
+components exist: a washing machine is never asked about its display panel, and
+an OLED television is never asked about a backlight it does not have.
 
 | Stage | What happens | Where |
 | --- | --- | --- |
@@ -87,13 +91,43 @@ clears on its own.
 | **Search** | 4–7 generated queries fanned out across every configured provider, de-duplicated by canonical URL | `agents/evidence.py`, `services/search/` |
 | **Verify** | Deterministic source classification and scoring; low-quality domains are dropped and no single site may supply more than three pages | `services/source_quality.py` |
 | **Retrieve** | Documents are chunked, embedded and stored once; retrieval is pgvector cosine similarity with a keyword fallback | `services/rag.py` |
-| **Extract** | Failure modes with annual probability, cost range, difficulty, parts availability, and the evidence indices that support them | `agents/extraction.py` |
-| **Estimate** | Only when extraction found nothing: typical failures for the product class, every value labelled as an estimate and capped to low confidence | `agents/estimate.py` |
-| **Quantify** | Probability and cost mathematics, risk score, confidence score, verdict | `agents/risk.py`, `agents/confidence.py` |
+| **Classify** | Category and build technology, which decide what the product is even made of. Deterministic keyword pass first; the model only when that cannot place it | `agents/classification.py` |
+| **Components** | For every part the product has: how it fails, how likely, how bad, what a repair costs. Any of these may come back unknown | `agents/component_analysis.py`, `agents/components.py` |
+| **Quantify** | Risk built up from the components, repair economics, confidence, verdict | `agents/component_risk.py`, `agents/repair.py`, `agents/risk.py`, `agents/confidence.py` |
 | **Compose** | Plain-language wording over numbers it is not allowed to change; the headline comes from the verdict and every figure is verified before display | `agents/composer.py`, `agents/verification.py` |
 
 The streaming endpoint emits each stage as a Server-Sent Event, so the UI shows
 real progress instead of a spinner.
+
+### Components, and what a product is made of
+
+`agents/components.py` holds an architecture map — which parts a television, a
+washing machine or a laptop actually has, and how much of the product each one
+takes with it when it fails. It is a statement about how things are built, not a
+data source: it carries no claim about failure rates or repair prices, and every
+number still comes from evidence or from an explicitly labelled estimate.
+
+Technology adjusts the map. An OLED panel replaces the LCD one and removes the
+backlight entirely, because an OLED panel is its own light source.
+
+### The risk engine
+
+Risk is built from the components rather than handed down as one opaque number.
+Each component contributes three terms, all on 0–1:
+
+| Term | Meaning |
+| --- | --- |
+| likelihood | chance at least one of its failures happens in the window, `1 - Π(1 - w_i)` |
+| exposure | typical repair cost against the product price (or a 500 reference) |
+| severity | the worst severity recorded on any of its failures |
+
+```
+component_risk = 0.45·likelihood + 0.30·exposure + 0.25·severity
+risk           = 100 · Σ(component_risk · weight) / Σ(weight)
+```
+
+`weight` is how critical the part is, so a dead panel counts for more than a dead
+speaker. `coverage` reports what share of the weighted product the score rests on.
 
 ### The mathematics
 
@@ -113,6 +147,25 @@ Every number the customer sees comes from these formulas, which live in
 Failure modes are treated as independent. That is the conservative choice:
 correlated failures would raise the joint probability, so the model never
 overstates the case for buying the warranty.
+
+### Unknown is not zero
+
+This is the rule the whole design turns on. A missing figure is reported as
+unknown at every layer, because 0 is a claim — that the failure never happens and
+the repair is free — and it is the strongest claim available, made on the weakest
+possible basis. A product nobody knows anything about used to come back as
+`0/100`, `0 €`, *low risk*, which reads as "this is safe to own".
+
+* `annual_probability` and `cost` are nullable on every failure. A model returning
+  0 is read as "it had nothing" and stored as `None` (`agents/component_analysis.py`).
+* The risk score is `None` when too little of the product is measured, and the UI
+  shows *Nevieme určiť* with no meter — a bar at zero would read as "no risk".
+* Economics fields are all optional; the API returns `null`, and the interface
+  renders an em dash rather than a figure.
+* The `analyses` table allows NULL for the same columns, so the storage layer
+  cannot reintroduce the zero (`0002_unknown_is_not_zero`).
+* Components with no data are still listed, under a heading saying plainly that
+  their absence is not evidence of reliability.
 
 ### Never inventing data
 
@@ -155,7 +208,7 @@ backend/
     schemas/      request/response contracts
     services/     LLM router, search router, embeddings, RAG store, cache, repository
   alembic/        migrations (pgvector extension + HNSW index)
-  tests/          284 tests
+  tests/          294 tests
 frontend/
   src/app/        routes: analysis, history
   src/components/ verdict, detail panels, SVG charts, form, progress

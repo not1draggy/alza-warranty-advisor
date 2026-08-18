@@ -198,7 +198,7 @@ class TestStreaming:
 
         stages = [payload["stage"] for name, payload in events if name == "stage"]
         assert "identify" in stages
-        assert "extract" in stages
+        assert "components" in stages
         assert "quantify" in stages
 
         result = events[-1][1]

@@ -2,10 +2,15 @@
 
 Pipeline
 --------
-    guard -> cache -> identify -> plan queries -> search -> verify sources
-          -> store + retrieve (RAG) -> extract repair economics
-          -> quantify (probability, cost, risk, confidence, verdict)
+    guard -> cache -> identify -> classify (category + technology)
+          -> plan queries -> search -> verify sources -> store + retrieve (RAG)
+          -> analyse components (failures, probability, repair cost)
+          -> quantify (risk from components, confidence, verdict)
           -> compose -> persist
+
+Classification decides which components are worth asking about at all, so a
+washing machine is never asked about its panel. Everything downstream is built
+from those components, and any of them may come back unknown.
 
 Every stage is reported as it happens so the UI can show real progress rather than
 a spinner. Failures inside a stage degrade the answer (lower confidence, explicit
@@ -19,31 +24,40 @@ from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.classification import ClassificationAgent
+from app.agents.component_analysis import ComponentAnalysisAgent
+from app.agents.component_risk import RiskOutcome, assess_risk
+from app.agents.components import components_for
 from app.agents.composer import ComposerAgent
 from app.agents.confidence import ConfidenceReport, SourceSignal, score_confidence
-from app.agents.estimate import EstimationAgent
 from app.agents.evidence import EvidenceAgent, to_document_inputs
-from app.agents.extraction import ExtractionAgent
 from app.agents.guard import validate_query
 from app.agents.identify import IdentificationAgent
+from app.agents.repair import coverage as repair_coverage
+from app.agents.repair import to_failure_modes
 from app.agents.risk import (
     Economics,
     compute_economics,
-    compute_risk_score,
     decide_verdict,
-    risk_band,
-    risk_drivers,
+    window_probability,
 )
-from app.agents.types import ExtractedFailureMode, ProductIdentity
+from app.agents.types import (
+    ComponentAssessment,
+    ExtractedFailureMode,
+    ProductClassification,
+    ProductIdentity,
+)
 from app.core.config import Settings
 from app.core.logging import get_logger
-from app.core.text import FAULTS, PAGES, PASSAGES, SOURCES, counted
+from app.core.text import PAGES, PASSAGES, SOURCES, counted
 from app.db.models import Source
 from app.schemas.analysis import (
     AnalysisRequest,
     AnalysisResult,
     AnalysisStage,
     Citation,
+    ComponentFailureView,
+    ComponentView,
     ConfidenceAssessment,
     FailureModeView,
     MoneyRange,
@@ -62,12 +76,13 @@ from app.services.rag import RagStore, RetrievedChunk
 logger = get_logger(__name__)
 
 _STAGES: list[tuple[str, str, float]] = [
-    ("identify", "Určujeme presný produkt", 0.12),
-    ("search", "Prehľadávame verejné zdroje o opravách", 0.30),
-    ("verify", "Overujeme kvalitu zdrojov", 0.45),
-    ("retrieve", "Čítame najrelevantnejšie pasáže", 0.58),
-    ("extract", "Získavame poruchy a ceny opráv", 0.78),
-    ("quantify", "Počítame pravdepodobnosť, náklady a riziko", 0.90),
+    ("identify", "Určujeme presný produkt", 0.10),
+    ("classify", "Zisťujeme kategóriu a technológiu", 0.18),
+    ("search", "Prehľadávame verejné zdroje o opravách", 0.32),
+    ("verify", "Overujeme kvalitu zdrojov", 0.44),
+    ("retrieve", "Čítame najrelevantnejšie pasáže", 0.56),
+    ("components", "Analyzujeme jednotlivé diely", 0.80),
+    ("quantify", "Počítame riziko a náklady", 0.90),
     ("compose", "Píšeme odporúčanie", 0.97),
 ]
 
@@ -76,8 +91,8 @@ _STAGES: list[tuple[str, str, float]] = [
 class OrchestratorDeps:
     identification: IdentificationAgent
     evidence: EvidenceAgent
-    extraction: ExtractionAgent
-    estimation: EstimationAgent
+    classification: ClassificationAgent
+    component_analysis: ComponentAnalysisAgent
     composer: ComposerAgent
     rag: RagStore
     session: AsyncSession
@@ -131,6 +146,19 @@ class AnalysisOrchestrator:
         identity = await deps.identification.identify(request.query)
         yield _done("identify", identity.display_name)
 
+        # --- classify -------------------------------------------------------
+        # Which components exist at all depends on this, so it runs before any
+        # question about failures is asked.
+        yield _running("classify")
+        classification = await deps.classification.classify(identity, query=request.query)
+        specs = components_for(classification.category, classification.technology)
+        yield _done(
+            "classify",
+            " · ".join(
+                part for part in (classification.category.value, classification.technology) if part
+            ),
+        )
+
         # --- search ---------------------------------------------------------
         yield _running("search")
         chunks: list[RetrievedChunk] = []
@@ -164,30 +192,30 @@ class AnalysisOrchestrator:
             yield _done("verify", "preskočené")
             yield _done("retrieve", "preskočené")
 
-        # --- extract --------------------------------------------------------
-        yield _running("extract")
-        extraction = await deps.extraction.extract(
-            identity=identity, chunks=chunks, currency=request.currency
+        # --- components -----------------------------------------------------
+        yield _running("components")
+        analysis = await deps.component_analysis.analyse(
+            identity=identity,
+            classification=classification,
+            specs=specs,
+            chunks=chunks,
+            currency=request.currency,
         )
-        if not extraction.failure_modes:
-            # Nothing usable was read off the retrieved pages. Rather than leave
-            # the customer with no answer at all, fall back to what typically goes
-            # wrong with this class of product — every figure of which is stamped
-            # as an estimate and capped to low confidence downstream.
-            estimated = await deps.estimation.estimate(identity=identity, currency=request.currency)
-            if estimated.failure_modes:
-                logger.info("estimation_fallback_used", modes=len(estimated.failure_modes))
-                extraction = estimated
-            elif estimated.provider_error and not extraction.provider_error:
-                extraction.provider_error = estimated.provider_error
-        warnings.extend(extraction.warnings)
-        assumptions.extend(extraction.assumptions)
-        yield _done("extract", f"{counted(len(extraction.failure_modes), *FAULTS)}")
+        components = analysis.components
+        assumptions.extend(analysis.assumptions)
+        warnings.extend(analysis.warnings)
+
+        cover = repair_coverage(components)
+        yield _done(
+            "components",
+            f"{cover.quantified_components}/{cover.total_components} dielov s údajmi",
+        )
 
         # --- quantify -------------------------------------------------------
         yield _running("quantify")
+        failure_modes = to_failure_modes(components)
         economics = compute_economics(
-            extraction.failure_modes,
+            failure_modes,
             years=request.warranty_years,
             warranty_price=request.warranty_price,
             currency=request.currency,
@@ -197,31 +225,51 @@ class AnalysisOrchestrator:
             for chunk in _unique_by_domain(chunks)
         ]
         confidence = score_confidence(
-            failure_modes=extraction.failure_modes,
+            failure_modes=failure_modes,
             sources=source_signals,
             identification_confidence=identity.confidence,
         )
-        verdict, reasons = decide_verdict(
-            economics, confidence=confidence.score, evidence_level=confidence.evidence_level
+        risk = assess_risk(
+            components,
+            years=request.warranty_years,
+            product_price=request.product_price,
         )
-        if not extraction.failure_modes and extraction.provider_error:
-            # Nothing came back because the model could not be called, not because
-            # the product has no public repair history. Saying "not enough data"
-            # here blames the evidence for a configuration fault and leaves the
-            # operator with nothing to act on.
+
+        # Nothing measurable came back. The honest report is that we do not know,
+        # not a zero that reads as "safe and free to own".
+        known = bool(failure_modes)
+        if known:
+            verdict, reasons = decide_verdict(
+                economics,
+                confidence=confidence.score,
+                evidence_level=confidence.evidence_level,
+            )
+        else:
+            verdict, reasons = (
+                Verdict.INSUFFICIENT_EVIDENCE,
+                ["Pre žiadny z dielov tohto produktu sme nenašli dosť údajov na výpočet."],
+            )
+
+        if not known and analysis.provider_error:
             verdict = Verdict.SERVICE_UNAVAILABLE
             reasons = [
                 "Analýzu nebolo možné spustiť, pretože jazykový model neodpovedal. "
                 "Nejde o nedostatok informácií o produkte."
             ]
-            warnings.append(f"Chyba poskytovateľa: {extraction.provider_error}")
-        score = compute_risk_score(economics, product_price=request.product_price)
-        if request.product_price is None and extraction.failure_modes:
+            warnings.append(f"Chyba poskytovateľa: {analysis.provider_error}")
+
+        if known and request.product_price is None:
             assumptions.append(
                 "Riziko je hodnotené voči referenčnej hodnote 500 EUR, pretože cena "
                 "produktu nebola zadaná."
             )
-        yield _done("quantify", f"riziko {score:.0f}/100")
+        if risk.score is None and known:
+            warnings.append("Riziko sa nedá vyčísliť: údaje máme len pre malú časť dielov.")
+
+        yield _done(
+            "quantify",
+            f"riziko {risk.score:.0f}/100" if risk.score is not None else "riziko neznáme",
+        )
 
         # --- compose --------------------------------------------------------
         yield _running("compose")
@@ -231,7 +279,7 @@ class AnalysisOrchestrator:
             reasons=reasons,
             economics=economics,
             confidence=confidence,
-            failure_modes=extraction.failure_modes,
+            failure_modes=failure_modes,
             years=request.warranty_years,
         )
         yield _done("compose")
@@ -250,14 +298,16 @@ class AnalysisOrchestrator:
         result = _build_result(
             request=request,
             identity=identity,
-            extraction_modes=extraction.failure_modes,
-            economics=economics,
+            classification=classification,
+            components=components,
+            failure_modes=failure_modes,
+            economics=economics if known else None,
             confidence=confidence,
             verdict=verdict,
             narrative_headline=narrative.headline,
             narrative_summary=narrative.summary,
             narrative_reasons=narrative.reasons or reasons,
-            risk_score=score,
+            risk=risk,
             chunks=chunks,
             chunk_sources=chunk_sources,
             warnings=warnings,
@@ -280,7 +330,7 @@ class AnalysisOrchestrator:
                 await repository.persist_failure_modes(
                     deps.session,
                     product=product,
-                    modes=extraction.failure_modes,
+                    modes=failure_modes,
                     sources_by_index=chunk_sources,
                 )
             await repository.save_analysis(
@@ -344,18 +394,92 @@ def _citation_from_chunk(chunk: RetrievedChunk, source_id: str) -> Citation:
     )
 
 
+def _component_view(
+    component: ComponentAssessment,
+    *,
+    risk: object,
+    years: int,
+    currency: str,
+    citations_by_index: dict[int, Citation],
+) -> ComponentView:
+    """One component as the customer sees it, unknowns intact."""
+    failures = [
+        ComponentFailureView(
+            name=failure.name,
+            description=failure.description,
+            annual_probability=failure.annual_probability,
+            window_probability=(
+                round(window_probability(failure.annual_probability, years), 4)
+                if failure.annual_probability is not None
+                else None
+            ),
+            probability_origin=failure.probability_origin,
+            severity=failure.severity,
+            repair_difficulty=failure.repair_difficulty,
+            cost=(
+                MoneyRange(
+                    currency=failure.cost.currency,
+                    minimum=failure.cost.minimum,
+                    typical=failure.cost.typical,
+                    maximum=failure.cost.maximum,
+                    origin=failure.cost.origin,
+                )
+                if failure.cost is not None
+                else None
+            ),
+            citations=[
+                citations_by_index[i] for i in failure.source_indices if i in citations_by_index
+            ],
+        )
+        for failure in component.failures
+    ]
+
+    costed = [failure.cost for failure in component.failures if failure.cost is not None]
+    cost = (
+        MoneyRange(
+            currency=currency,
+            minimum=min(entry.minimum for entry in costed),
+            typical=max(entry.typical for entry in costed),
+            maximum=max(entry.maximum for entry in costed),
+            origin=costed[0].origin,
+        )
+        if costed
+        else None
+    )
+
+    return ComponentView(
+        slug=component.slug,
+        name=component.name,
+        role=component.role,
+        criticality=component.criticality,
+        failures=failures,
+        risk_score=getattr(risk, "score", None),
+        failure_probability=getattr(risk, "window_probability", None),
+        cost=cost,
+        confidence=component.confidence,
+        notes=component.notes,
+        citations=[
+            citations_by_index[i] for i in component.source_indices if i in citations_by_index
+        ],
+    )
+
+
 def _build_result(
     *,
     request: AnalysisRequest,
     identity: ProductIdentity,
-    extraction_modes: list[ExtractedFailureMode],
-    economics: Economics,
+    classification: ProductClassification,
+    components: list[ComponentAssessment],
+    failure_modes: list[ExtractedFailureMode],
+    # None when nothing could be quantified: every figure is then unknown, and
+    # writing zeros here would claim the product never breaks and repairs are free.
+    economics: Economics | None,
     confidence: ConfidenceReport,
     verdict: Verdict,
     narrative_headline: str,
     narrative_summary: str,
     narrative_reasons: list[str],
-    risk_score: float,
+    risk: RiskOutcome,
     chunks: list[RetrievedChunk],
     chunk_sources: dict[int, Source],
     warnings: list[str],
@@ -372,6 +496,18 @@ def _build_result(
     for citation in citations_by_index.values():
         unique_sources.setdefault(citation.url, citation)
 
+    component_risk = {entry.slug: entry for entry in risk.components}
+    component_views = [
+        _component_view(
+            component,
+            risk=component_risk.get(component.slug),
+            years=request.warranty_years,
+            currency=request.currency,
+            citations_by_index=citations_by_index,
+        )
+        for component in components
+    ]
+
     failure_views = [
         FailureModeView(
             slug=mode.slug,
@@ -379,7 +515,9 @@ def _build_result(
             component=mode.component,
             description=mode.description,
             annual_probability=mode.annual_probability,
-            window_probability=economics.window_probabilities.get(mode.slug, 0.0),
+            window_probability=(
+                economics.window_probabilities.get(mode.slug, 0.0) if economics else 0.0
+            ),
             probability_origin=mode.probability_origin,
             cost=MoneyRange(
                 currency=mode.cost.currency,
@@ -396,7 +534,7 @@ def _build_result(
                 citations_by_index[i] for i in mode.source_indices if i in citations_by_index
             ],
         )
-        for mode in extraction_modes
+        for mode in failure_modes
     ]
 
     if confidence.evidence_level is EvidenceLevel.NONE and not warnings:
@@ -412,6 +550,9 @@ def _build_result(
             display_name=identity.display_name,
             manufacturer=identity.manufacturer,
             category=identity.category,
+            product_category=classification.category,
+            technology=classification.technology,
+            architecture_notes=classification.architecture_notes,
             model_number=identity.model_number,
             release_year=identity.release_year,
             specifications=identity.specifications,
@@ -425,21 +566,29 @@ def _build_result(
             summary=narrative_summary,
             reasons=narrative_reasons,
         ),
-        economics=EconomicsView(
-            currency=economics.currency,
-            expected_repair_cost=economics.expected_repair_cost,
-            average_repair_cost=economics.average_repair_cost,
-            worst_case_repair_cost=economics.worst_case_repair_cost,
-            failure_probability=economics.failure_probability,
-            warranty_price=economics.warranty_price,
-            net_value=economics.net_value,
-            value_ratio=economics.value_ratio,
-            break_even_probability=economics.break_even_probability,
+        economics=(
+            EconomicsView(
+                currency=economics.currency,
+                expected_repair_cost=economics.expected_repair_cost,
+                average_repair_cost=economics.average_repair_cost,
+                worst_case_repair_cost=economics.worst_case_repair_cost,
+                failure_probability=economics.failure_probability,
+                warranty_price=economics.warranty_price,
+                net_value=economics.net_value,
+                value_ratio=economics.value_ratio,
+                break_even_probability=economics.break_even_probability,
+            )
+            if economics is not None
+            # Only the price the customer told us is known here.
+            else EconomicsView(currency=request.currency, warranty_price=request.warranty_price)
         ),
+        components=component_views,
         risk=RiskAssessment(
-            score=risk_score,
-            band=risk_band(risk_score),
-            drivers=risk_drivers(economics, extraction_modes),
+            score=risk.score,
+            band=risk.band,
+            coverage=risk.coverage,
+            unknown_components=risk.unknown_components,
+            drivers=risk.drivers,
         ),
         confidence=ConfidenceAssessment(
             score=confidence.score,
@@ -451,14 +600,20 @@ def _build_result(
             uncertainties=confidence.uncertainties,
         ),
         failure_modes=failure_views,
-        timeline=[
-            TimelinePoint(
-                year=entry.year,
-                cumulative_failure_probability=entry.cumulative_failure_probability,
-                cumulative_expected_cost=entry.cumulative_expected_cost,
-            )
-            for entry in economics.timeline
-        ],
+        # No timeline without economics: a flat line at zero would be a claim
+        # that risk does not accumulate, which is not what "unknown" means.
+        timeline=(
+            [
+                TimelinePoint(
+                    year=entry.year,
+                    cumulative_failure_probability=entry.cumulative_failure_probability,
+                    cumulative_expected_cost=entry.cumulative_expected_cost,
+                )
+                for entry in economics.timeline
+            ]
+            if economics is not None
+            else []
+        ),
         sources=sorted(unique_sources.values(), key=lambda item: item.quality_score, reverse=True),
         assumptions=assumptions,
         warnings=warnings,

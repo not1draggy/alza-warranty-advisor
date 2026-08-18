@@ -8,6 +8,19 @@ import type {
 
 const LOCALE = "sk-SK";
 
+/** What the interface shows where a number is genuinely not known. */
+export const UNKNOWN = "—";
+
+/** Money, or the unknown marker. Never falls back to 0. */
+export function moneyOrUnknown(value: number | null, currency: string): string {
+  return value === null ? UNKNOWN : money(value, currency);
+}
+
+/** A percentage, or the unknown marker. */
+export function percentOrUnknown(value: number | null, digits = 0): string {
+  return value === null ? UNKNOWN : percent(value, digits);
+}
+
 export function money(value: number, currency: string): string {
   return new Intl.NumberFormat(LOCALE, {
     style: "currency",
@@ -62,6 +75,19 @@ export const VERDICT_COPY: Record<
   not_recommended: { label: "Skôr nie", tone: "negative" },
   insufficient_evidence: { label: "Málo podkladov", tone: "neutral" },
   service_unavailable: { label: "Služba nedostupná", tone: "negative" },
+};
+
+export const SEVERITY_COPY: Record<string, string> = {
+  low: "Nízka závažnosť",
+  moderate: "Stredná závažnosť",
+  high: "Vysoká závažnosť",
+  critical: "Kritická závažnosť",
+};
+
+export const CRITICALITY_COPY: Record<string, string> = {
+  critical: "Kritický diel",
+  major: "Dôležitý diel",
+  minor: "Vedľajší diel",
 };
 
 export const RISK_COPY: Record<RiskBand, string> = {

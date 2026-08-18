@@ -5,10 +5,10 @@ from typing import Annotated
 from fastapi import Depends, Header, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.classification import ClassificationAgent
+from app.agents.component_analysis import ComponentAnalysisAgent
 from app.agents.composer import ComposerAgent
-from app.agents.estimate import EstimationAgent
 from app.agents.evidence import EvidenceAgent
-from app.agents.extraction import ExtractionAgent
 from app.agents.identify import IdentificationAgent
 from app.agents.orchestrator import AnalysisOrchestrator, OrchestratorDeps
 from app.core.config import Settings, get_settings
@@ -117,8 +117,8 @@ def get_orchestrator(
         OrchestratorDeps(
             identification=IdentificationAgent(llm, cache),
             evidence=EvidenceAgent(llm, search),
-            extraction=ExtractionAgent(llm),
-            estimation=EstimationAgent(llm),
+            classification=ClassificationAgent(llm),
+            component_analysis=ComponentAnalysisAgent(llm),
             composer=ComposerAgent(llm),
             rag=RagStore(session, embeddings),
             session=session,

@@ -6,9 +6,12 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.schemas.common import (
     ConfidenceBand,
+    Criticality,
     DomainModel,
     EvidenceLevel,
+    ProductCategory,
     RiskBand,
+    Severity,
     SourceType,
     ValueOrigin,
     Verdict,
@@ -81,23 +84,44 @@ class FailureModeView(DomainModel):
 
 
 class Economics(DomainModel):
+    """Every figure is optional because every one of them can be unknown.
+
+    `None` means nobody could tell us. It is not the same as 0, which would be a
+    claim that the repair is free and the failure never happens — the strongest
+    statement available, made on the weakest possible basis.
+    """
+
     currency: str = "EUR"
     # Probability-weighted repair spend across the warranty window.
-    expected_repair_cost: float
+    expected_repair_cost: float | None = None
     # Mean cost of a repair, given that a repair happens.
-    average_repair_cost: float
-    worst_case_repair_cost: float
-    failure_probability: float = Field(ge=0, le=1)
+    average_repair_cost: float | None = None
+    worst_case_repair_cost: float | None = None
+    failure_probability: float | None = Field(default=None, ge=0, le=1)
     warranty_price: float
-    net_value: float  # expected_repair_cost - warranty_price
-    value_ratio: float  # expected_repair_cost / warranty_price (0 when price is 0)
+    net_value: float | None = None  # expected_repair_cost - warranty_price
+    value_ratio: float | None = None  # expected_repair_cost / warranty_price
     break_even_probability: float | None = None
+
+    @property
+    def is_known(self) -> bool:
+        return self.expected_repair_cost is not None
 
 
 class RiskAssessment(DomainModel):
-    score: float = Field(ge=0, le=100)
-    band: RiskBand
+    """`score is None` means unknown and must never be rendered as 0.
+
+    A 0 here reads as "this product is safe", which is the opposite of what an
+    absence of data supports.
+    """
+
+    score: float | None = Field(default=None, ge=0, le=100)
+    band: RiskBand | None = None
     drivers: list[str] = Field(default_factory=list)
+    # Share of the product, weighted by how critical each part is, that the score
+    # actually rests on.
+    coverage: float = Field(default=0.0, ge=0, le=1)
+    unknown_components: list[str] = Field(default_factory=list)
 
 
 class ConfidenceAssessment(DomainModel):
@@ -110,10 +134,45 @@ class ConfidenceAssessment(DomainModel):
     uncertainties: list[str] = Field(default_factory=list)
 
 
+class ComponentFailureView(DomainModel):
+    name: str
+    description: str | None = None
+    # None means unknown. Never 0.
+    annual_probability: float | None = Field(default=None, ge=0, le=1)
+    window_probability: float | None = Field(default=None, ge=0, le=1)
+    probability_origin: ValueOrigin = ValueOrigin.ESTIMATED
+    severity: Severity = Severity.MODERATE
+    repair_difficulty: str | None = None
+    cost: MoneyRange | None = None
+    citations: list[Citation] = Field(default_factory=list)
+
+
+class ComponentView(DomainModel):
+    slug: str
+    name: str
+    role: str = ""
+    criticality: Criticality = Criticality.MAJOR
+    failures: list[ComponentFailureView] = Field(default_factory=list)
+    # None when the component carries no usable numbers.
+    risk_score: float | None = Field(default=None, ge=0, le=100)
+    failure_probability: float | None = Field(default=None, ge=0, le=1)
+    cost: MoneyRange | None = None
+    confidence: float = Field(default=0.0, ge=0, le=1)
+    notes: str | None = None
+    citations: list[Citation] = Field(default_factory=list)
+
+    @property
+    def is_known(self) -> bool:
+        return self.risk_score is not None
+
+
 class ProductView(DomainModel):
     display_name: str
     manufacturer: str | None = None
     category: str | None = None
+    product_category: ProductCategory = ProductCategory.OTHER
+    technology: str | None = None
+    architecture_notes: str | None = None
     model_number: str | None = None
     release_year: int | None = None
     specifications: dict = Field(default_factory=dict)
@@ -146,6 +205,7 @@ class AnalysisResult(DomainModel):
     economics: Economics
     risk: RiskAssessment
     confidence: ConfidenceAssessment
+    components: list[ComponentView] = Field(default_factory=list)
     failure_modes: list[FailureModeView] = Field(default_factory=list)
     timeline: list[TimelinePoint] = Field(default_factory=list)
     sources: list[Citation] = Field(default_factory=list)

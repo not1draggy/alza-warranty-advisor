@@ -11,7 +11,14 @@ import {
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
-import { counted, money, percent, VERDICT_COPY, YEARS } from "@/lib/format";
+import {
+  counted,
+  money,
+  moneyOrUnknown,
+  percentOrUnknown,
+  VERDICT_COPY,
+  YEARS,
+} from "@/lib/format";
 import type { AnalysisResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -97,21 +104,23 @@ export function VerdictCard({ result }: { result: AnalysisResult }) {
           <dl className="mt-6 grid gap-4 border-t border-border pt-5 sm:grid-cols-3">
             <Stat
               label="Šanca na opravu"
-              value={percent(economics.failure_probability)}
+              value={percentOrUnknown(economics.failure_probability)}
               hint={`za ${counted(result.warranty_years, ...YEARS)}`}
             />
             <Stat
               label="Očakávané výdavky"
-              value={money(economics.expected_repair_cost, economics.currency)}
+              value={moneyOrUnknown(economics.expected_repair_cost, economics.currency)}
               hint="vážené pravdepodobnosťou"
             />
             <Stat
               label="Cena predĺženia"
               value={money(economics.warranty_price, economics.currency)}
               hint={
-                economics.net_value >= 0
-                  ? `${money(economics.net_value, economics.currency)} vo váš prospech`
-                  : `${money(Math.abs(economics.net_value), economics.currency)} vo váš neprospech`
+                economics.net_value === null
+                  ? "porovnanie zatiaľ nevieme urobiť"
+                  : economics.net_value >= 0
+                    ? `${money(economics.net_value, economics.currency)} vo váš prospech`
+                    : `${money(Math.abs(economics.net_value), economics.currency)} vo váš neprospech`
               }
             />
           </dl>

@@ -42,6 +42,41 @@ class RiskBand(StrEnum):
     SEVERE = "severe"
 
 
+class ProductCategory(StrEnum):
+    """Product families that have genuinely different component architectures."""
+
+    TELEVISION = "television"
+    LAPTOP = "laptop"
+    SMARTPHONE = "smartphone"
+    WASHING_MACHINE = "washing_machine"
+    DISHWASHER = "dishwasher"
+    REFRIGERATOR = "refrigerator"
+    OVEN = "oven"
+    VACUUM_CLEANER = "vacuum_cleaner"
+    COFFEE_MACHINE = "coffee_machine"
+    MONITOR = "monitor"
+    HEADPHONES = "headphones"
+    GAME_CONSOLE = "game_console"
+    OTHER = "other"
+
+
+class Criticality(StrEnum):
+    """How much of the product a component takes with it when it fails."""
+
+    CRITICAL = "critical"  # product unusable, often uneconomic to repair
+    MAJOR = "major"  # a core function is lost
+    MINOR = "minor"  # inconvenience, product still usable
+
+
+class Severity(StrEnum):
+    """How bad one particular failure is when it happens."""
+
+    LOW = "low"
+    MODERATE = "moderate"
+    HIGH = "high"
+    CRITICAL = "critical"
+
+
 class SourceType(StrEnum):
     MANUFACTURER = "manufacturer"
     AUTHORIZED_SERVICE = "authorized_service"

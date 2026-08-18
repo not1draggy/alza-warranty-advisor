@@ -12,8 +12,9 @@ built and how it was verified.
       schemas, versioned REST API: analysis (sync + SSE), history, products,
       auth, health, readiness, capabilities.
 
-- [x] **AI agents complete** — identification, query planning, evidence
-      verification, repair extraction, probability estimation, confidence
+- [x] **AI agents complete** — identification, classification (category and
+      build technology), component analysis, query planning, evidence
+      verification, probability estimation, confidence
       scoring, citation handling, response composer, narrative verification,
       security guard, cache manager and the orchestrator that sequences them.
       The verdict headline is derived from the computed decision, and every
@@ -47,7 +48,7 @@ built and how it was verified.
       PostgreSQL + pgvector, frontend lint/typecheck/build, and both Docker
       images built with layer caching.
 
-- [x] **tests pass** — 284 tests. Probability and cost mathematics, confidence
+- [x] **tests pass** — 294 tests. Probability and cost mathematics, confidence
       scoring, source classification, the injection guard, extraction clamping,
       narrative verification, Slovak noun forms and number parsing, search
       de-duplication, provider failover, the orchestrator's degraded paths, and

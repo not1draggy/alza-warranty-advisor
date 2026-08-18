@@ -330,3 +330,151 @@ ESTIMATION_SCHEMA = {
     "required": ["product_class", "failure_modes"],
     "additionalProperties": False,
 }
+
+
+CLASSIFICATION_SYSTEM = f"""
+You classify a consumer product so the right component model can be selected.
+
+{LANGUAGE_RULE}
+
+Return the `category` value that fits best from this exact list, in English,
+lowercase, exactly as written: television, laptop, smartphone, washing_machine,
+dishwasher, refrigerator, oven, vacuum_cleaner, coffee_machine, monitor,
+headphones, game_console, other.
+
+`technology` is the build technology that changes what the product is made of —
+"OLED", "QLED", "Mini-LED", "invertorový motor", "tepelné čerpadlo". Leave it
+empty when you do not know; do not guess between OLED and LCD.
+
+`architecture_notes` is one short Slovak sentence about how this class of product
+is built, only if it helps explain the components. Leave empty otherwise.
+
+`confidence` is how sure you are of the category, 0 to 1. Use "other" with a low
+confidence rather than forcing a product into a category it does not belong to.
+""".strip()
+
+
+CLASSIFICATION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "category": {"type": "string"},
+        "technology": {"type": ["string", "null"]},
+        "architecture_notes": {"type": ["string", "null"]},
+        "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+    },
+    "required": ["category", "technology", "architecture_notes", "confidence"],
+    "additionalProperties": False,
+}
+
+
+COMPONENT_ANALYSIS_SYSTEM = f"""
+You analyse how a specific product fails, component by component.
+
+{GLOBAL_RULES}
+
+{LANGUAGE_RULE}
+
+You are given the product, its technology, and the list of components it is built
+from. For each component you are given, report the ways it actually fails on this
+product or on products of this class.
+
+The single most important rule here is about missing numbers:
+
+- `annual_probability` is the chance a failure occurs in one year of ownership,
+  between 0 and 1. **If you do not know, return null.** Never return 0 to mean
+  "unknown" — 0 is a claim that this never happens, which is far stronger than
+  anything the evidence supports.
+- `cost` is the total repair cost including parts and labour, in the requested
+  currency. **If you do not know, return null for the whole cost object.** Never
+  return zeros. A repair that costs nothing does not exist.
+- Returning null lowers confidence, which is the correct and honest outcome. A
+  fabricated number is worse than an admission.
+
+For each failure also give:
+- `name`: what a customer would call it, in Slovak.
+- `description`: one Slovak sentence on the symptom.
+- `severity`: low, moderate, high or critical — how bad it is when it happens,
+  not how likely it is.
+- `repair_difficulty`: easy, moderate or hard.
+- `probability_origin`: "sourced" if the evidence states a rate, "derived" if you
+  computed it from stated figures, "estimated" if it is your own judgement.
+- `source_indices`: indices of the evidence items supporting this entry. Empty
+  when nothing supports it, in which case the origin must be "estimated".
+
+Rules on scope:
+- Only report failures that belong to the component you were given.
+- A component with no known failure modes should be returned with an empty
+  `failures` list and a `notes` line saying so. Do not pad it with invented ones.
+- Typical consumer electronics failure rates sit between 0.005 and 0.08 per year.
+  Only exceed that for a defect the evidence explicitly describes as widespread.
+- `confidence` per component, 0 to 1, reflecting how much you actually knew.
+""".strip()
+
+
+_SEVERITY_ENUM = {"type": "string", "enum": ["low", "moderate", "high", "critical"]}
+
+COMPONENT_ANALYSIS_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "components": {
+            "type": "array",
+            "maxItems": 14,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "slug": {"type": "string"},
+                    "notes": {"type": ["string", "null"]},
+                    "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+                    "failures": {
+                        "type": "array",
+                        "maxItems": 4,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": {"type": "string"},
+                                "description": {"type": ["string", "null"]},
+                                # Nullable on purpose: null means unknown, and 0
+                                # would be a claim that this never happens.
+                                "annual_probability": {"type": ["number", "null"]},
+                                "probability_origin": _ORIGIN_ENUM,
+                                "severity": _SEVERITY_ENUM,
+                                "repair_difficulty": {"type": ["string", "null"]},
+                                "cost": {
+                                    "type": ["object", "null"],
+                                    "properties": {
+                                        "currency": {"type": "string"},
+                                        "minimum": {"type": "number"},
+                                        "typical": {"type": "number"},
+                                        "maximum": {"type": "number"},
+                                    },
+                                    "required": ["currency", "minimum", "typical", "maximum"],
+                                    "additionalProperties": False,
+                                },
+                                "source_indices": {
+                                    "type": "array",
+                                    "items": {"type": "integer"},
+                                },
+                            },
+                            "required": [
+                                "name",
+                                "description",
+                                "annual_probability",
+                                "probability_origin",
+                                "severity",
+                                "repair_difficulty",
+                                "cost",
+                                "source_indices",
+                            ],
+                            "additionalProperties": False,
+                        },
+                    },
+                },
+                "required": ["slug", "notes", "confidence", "failures"],
+                "additionalProperties": False,
+            },
+        },
+        "assumptions": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["components", "assumptions"],
+    "additionalProperties": False,
+}

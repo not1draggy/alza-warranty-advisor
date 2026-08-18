@@ -116,6 +116,85 @@ DEFAULT_ESTIMATION = {
 }
 
 
+# A component-level answer for a television, with a deliberate mix: some parts
+# fully known, one known only qualitatively (null probability and cost), so the
+# unknown path is exercised by default rather than only in dedicated tests.
+DEFAULT_COMPONENT_ANALYSIS = {
+    "components": [
+        {
+            "slug": "display-panel",
+            "notes": None,
+            "confidence": 0.7,
+            "failures": [
+                {
+                    "name": "Porucha podsvietenia",
+                    "description": "Obraz stmavne, no zvuk hrá ďalej.",
+                    "annual_probability": 0.05,
+                    "probability_origin": "sourced",
+                    "severity": "critical",
+                    "repair_difficulty": "hard",
+                    "cost": {
+                        "currency": "EUR",
+                        "minimum": 180.0,
+                        "typical": 280.0,
+                        "maximum": 420.0,
+                    },
+                    "source_indices": [0],
+                }
+            ],
+        },
+        {
+            "slug": "power-supply",
+            "notes": None,
+            "confidence": 0.6,
+            "failures": [
+                {
+                    "name": "Porucha napájacej dosky",
+                    "description": "Televízor sa vôbec nezapne.",
+                    "annual_probability": 0.02,
+                    "probability_origin": "sourced",
+                    "severity": "high",
+                    "repair_difficulty": "moderate",
+                    "cost": {
+                        "currency": "EUR",
+                        "minimum": 90.0,
+                        "typical": 150.0,
+                        "maximum": 240.0,
+                    },
+                    "source_indices": [1],
+                }
+            ],
+        },
+        {
+            "slug": "speakers",
+            "notes": "Konkrétne ceny opravy sme nenašli.",
+            "confidence": 0.2,
+            "failures": [
+                {
+                    "name": "Chrapľavý zvuk",
+                    "description": "Reproduktory chrastia pri vyššej hlasitosti.",
+                    # Unknown, not zero.
+                    "annual_probability": None,
+                    "probability_origin": "estimated",
+                    "severity": "low",
+                    "repair_difficulty": "moderate",
+                    "cost": None,
+                    "source_indices": [],
+                }
+            ],
+        },
+    ],
+    "assumptions": ["Práca je ocenená sadzbou európskeho autorizovaného servisu."],
+}
+
+DEFAULT_CLASSIFICATION = {
+    "category": "television",
+    "technology": "QLED",
+    "architecture_notes": None,
+    "confidence": 0.9,
+}
+
+
 class FakeLLM(LLMProvider):
     """Returns canned JSON keyed on which schema was requested."""
 
@@ -134,6 +213,10 @@ class FakeLLM(LLMProvider):
         properties = set(kwargs["schema"].get("properties", {}))
         if "queries" in properties:
             return self._overrides.get("queries", DEFAULT_QUERIES)
+        if "components" in properties:
+            return self._overrides.get("components", DEFAULT_COMPONENT_ANALYSIS)
+        if "architecture_notes" in properties:
+            return self._overrides.get("classification", DEFAULT_CLASSIFICATION)
         if "product_class" in properties:
             return self._overrides.get("estimation", DEFAULT_ESTIMATION)
         if "failure_modes" in properties:
