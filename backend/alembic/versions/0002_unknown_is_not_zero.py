@@ -5,17 +5,18 @@ determine a figure had to store 0. That reads back as "the repair is free and th
 failure never happens" — the strongest possible claim, recorded precisely when
 there was no basis for one. They are nullable now, and NULL means unknown.
 
-Revision ID: 0002_unknown_is_not_zero
-Revises: 0001_initial_schema
+Revision ID: 0002
+Revises: 0001
 """
 
 import sqlalchemy as sa
+
 from alembic import op
 
-revision = "0002_unknown_is_not_zero"
-down_revision = "0001_initial_schema"
-branch_labels = None
-depends_on = None
+revision: str = "0002"
+down_revision: str | None = "0001"
+branch_labels: str | None = None
+depends_on: str | None = None
 
 _COLUMNS = (
     "expected_repair_cost",
