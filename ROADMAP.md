@@ -48,7 +48,7 @@ end to end, is tested, and handles its failure cases.
 
 ## Phase 5 — Production ✅
 
-- [x] 269 backend tests: business logic, guards, providers, full HTTP surface
+- [x] 272 backend tests: business logic, guards, providers, full HTTP surface
 - [x] End-to-end browser run against the real API and the production web build
 - [x] Lint, format and type checks clean (ruff, mypy, eslint, tsc)
 - [x] GitHub Actions: backend, migrations against real pgvector, frontend, images

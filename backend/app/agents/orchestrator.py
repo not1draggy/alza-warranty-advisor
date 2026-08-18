@@ -264,24 +264,32 @@ class AnalysisOrchestrator:
             assumptions=assumptions,
         )
 
-        await repository.persist_failure_modes(
-            deps.session,
-            product=product,
-            modes=extraction.failure_modes,
-            sources_by_index=chunk_sources,
-        )
-        await repository.save_analysis(
-            deps.session,
-            key=key,
-            request=request,
-            result=result,
-            product_id=product.id,
-            ttl_seconds=deps.settings.analysis_cache_ttl_seconds,
-        )
-        await repository.record_search(
-            deps.session, request=request, analysis_id=result.id, user_id=user_id
-        )
-        await deps.session.commit()
+        if verdict is Verdict.SERVICE_UNAVAILABLE:
+            # A provider fault says nothing about the product, and the analysis
+            # cache outlives it: storing this would keep serving the failure for
+            # the whole TTL after the key was fixed. The pages already fetched are
+            # still worth keeping, so the ingest is committed and nothing else is.
+            logger.warning("analysis_not_persisted", reason="service_unavailable")
+            await deps.session.commit()
+        else:
+            await repository.persist_failure_modes(
+                deps.session,
+                product=product,
+                modes=extraction.failure_modes,
+                sources_by_index=chunk_sources,
+            )
+            await repository.save_analysis(
+                deps.session,
+                key=key,
+                request=request,
+                result=result,
+                product_id=product.id,
+                ttl_seconds=deps.settings.analysis_cache_ttl_seconds,
+            )
+            await repository.record_search(
+                deps.session, request=request, analysis_id=result.id, user_id=user_id
+            )
+            await deps.session.commit()
 
         yield AnalysisStage(stage="done", label="Analýza dokončená", status="done", progress=1.0)
         yield result

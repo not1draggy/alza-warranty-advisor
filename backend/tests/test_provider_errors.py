@@ -158,6 +158,15 @@ class TestRouterMemory:
         assert router.last_failure is not None
         assert router.configuration_fault is None
 
+    async def test_having_no_provider_at_all_is_also_remembered(self):
+        # "No key is set" is something we know; reporting it as unknown is untrue.
+        router = LLMRouter([])
+        with pytest.raises(ProviderUnavailable):
+            await router.complete_json(system="s", user="u", schema={"properties": {}})
+        assert router.last_failure is not None
+        assert router.configuration_fault is not None
+        assert router.configuration_fault.reason is ProviderReason.NOT_CONFIGURED
+
     async def test_a_later_success_clears_the_fault(self):
         from tests.fakes import FakeLLM
 

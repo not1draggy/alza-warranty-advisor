@@ -56,7 +56,13 @@ class LLMRouter(LLMProvider):
 
     async def _dispatch(self, method: str, **kwargs: Any) -> Any:
         if not self._providers:
-            return await getattr(self._fallback, method)(**kwargs)
+            # Recorded like any other failure: "no key at all" is something we
+            # know, and reporting it as "unknown" would be untrue.
+            try:
+                return await getattr(self._fallback, method)(**kwargs)
+            except ProviderUnavailable as exc:
+                self._last_failure = exc
+                raise
         failures: list[ProviderUnavailable] = []
         for provider in self._providers:
             try:

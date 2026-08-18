@@ -12,6 +12,7 @@ from app.agents.orchestrator import AnalysisOrchestrator, OrchestratorDeps
 from app.core.errors import ProviderReason, ProviderUnavailable
 from app.schemas.analysis import AnalysisRequest, AnalysisResult, AnalysisStage
 from app.schemas.common import ConfidenceBand, EvidenceLevel, ValueOrigin, Verdict
+from app.services import repository
 from app.services.cache import Cache
 from app.services.embeddings import EmbeddingService
 from app.services.llm.base import LLMProvider
@@ -176,6 +177,48 @@ class TestDegradedPaths:
         # The operator needs the actual reason, not a generic apology.
         assert any("ANTHROPIC_API_KEY" in warning for warning in result.warnings)
         assert result.failure_modes == []
+
+    async def test_a_provider_fault_is_never_cached(self, session, settings):
+        # The analysis cache outlives the fault. Storing a failed call would keep
+        # serving it for the whole TTL, so fixing the key would appear to do
+        # nothing — the exact confusion this state exists to prevent.
+        class Broken(LLMProvider):
+            name = "broken"
+
+            @property
+            def configured(self) -> bool:
+                return True
+
+            async def complete_json(self, **kwargs):
+                raise ProviderUnavailable(
+                    "key rejected", reason=ProviderReason.REJECTED_CREDENTIALS
+                )
+
+            async def complete_text(self, **kwargs) -> str:
+                raise ProviderUnavailable(
+                    "key rejected", reason=ProviderReason.REJECTED_CREDENTIALS
+                )
+
+        failed = await build_orchestrator(session, settings, llm=Broken()).analyze(request())
+        assert failed.verdict.decision is Verdict.SERVICE_UNAVAILABLE
+
+        # Nothing was written, so the same request is not served the failure.
+        stored = await repository.find_fresh_analysis(session, repository.fingerprint(request()))
+        assert stored is None
+
+        # With the key fixed, the very next identical request works.
+        recovered = await build_orchestrator(session, settings).analyze(request())
+        assert recovered.verdict.decision is not Verdict.SERVICE_UNAVAILABLE
+        assert recovered.from_cache is False
+        assert recovered.failure_modes
+
+    async def test_a_successful_analysis_is_still_cached(self, session, settings):
+        # The guard above must not have disabled caching for real answers.
+        orchestrator = build_orchestrator(session, settings)
+        first = await orchestrator.analyze(request())
+        assert first.from_cache is False
+        second = await orchestrator.analyze(request())
+        assert second.from_cache is True
 
     async def test_a_dead_estimate_still_refuses_to_guess(self, session, settings):
         # When the fallback has nothing to offer either, the honest answer is

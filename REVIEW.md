@@ -125,6 +125,32 @@ failure is enough — and `/capabilities` reports it. A configuration fault
 disables the form and names itself; a rate limit or an outage is reported but
 changes nothing, since blocking on it would outlast the problem.
 
+### 12. The failure state was cached (found by reviewing #11)
+
+Adding `service_unavailable` in the previous finding introduced a worse bug than
+the one it fixed. Every analysis is persisted by request fingerprint with a
+seven-day TTL, and the new state went through that path like any other result.
+
+So a customer who hit a rejected key had that failure stored against their exact
+request. Fixing the key changed nothing for them: the next identical request was
+served the cached failure for a week, and the one obvious way to check whether a
+fix had worked was the one guaranteed to say no.
+
+Analyses whose verdict is `service_unavailable` are no longer persisted, cached
+or recorded in history — a provider fault says nothing about the product, and the
+cache outlives the fault. Pages already fetched are still committed, since they
+are worth keeping. Verified by failing with a rejected key, restoring the
+provider, and confirming the very next identical request returns a real answer
+with `from_cache: false`; a companion test asserts successful analyses are still
+cached, so the guard did not disable caching generally.
+
+Reverting the guard makes the regression test fail.
+
+A second, smaller inconsistency from the same change: with no provider configured
+at all, the router's fallback raised outside the block that records failures, so
+`/capabilities` reported `status: "unknown"` for a state it knew. It is recorded
+like any other failure now.
+
 ## Deliberate decisions worth stating
 
 **A labelled estimate rather than a dead end.** When nothing usable is retrieved,
