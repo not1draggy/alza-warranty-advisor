@@ -64,44 +64,6 @@ Rules for each query:
 """.strip()
 
 
-EXTRACTION_SYSTEM = f"""
-You extract repair economics for one product from retrieved web evidence.
-
-{GLOBAL_RULES}
-
-{LANGUAGE_RULE}
-
-`name`, `description`, `assumptions` and `warnings` are shown to the customer, so
-write those in Slovak. `slug`, `probability_origin`, `origin`, `repair_difficulty`
-and `parts_availability` are schema values and stay in English.
-
-For each distinct failure mode you can support with evidence, report:
-- a short human name a non-technical customer understands (e.g. "Porucha podsvietenia")
-- the affected component
-- one plain-language Slovak sentence describing the symptom and the fix
-- `annual_probability`: the chance this failure occurs in a single year of ownership,
-  as a decimal between 0 and 1. Derive it from stated failure rates or from how
-  frequently and consistently the evidence reports the fault. Typical consumer
-  electronics failure modes sit between 0.005 and 0.08 per year; only exceed that
-  when the evidence explicitly describes a widespread defect.
-- `cost`: minimum, typical and maximum total repair cost including parts and labour,
-  in the requested currency. Use published prices when the evidence states them.
-  If the evidence gives prices in another currency, convert only when the evidence
-  itself states a rate; otherwise keep the original currency and say so in `note`.
-- repair difficulty (easy | moderate | hard), typical repair duration in days,
-  and spare-part availability (good | limited | scarce) when stated.
-- `source_indices`: the indices of the evidence items that support this entry. An
-  entry with no supporting evidence index must be marked as estimated.
-- `confidence` for this specific entry, between 0 and 1.
-
-Report at most 6 failure modes, ordered by expected impact (probability × cost).
-Set `evidence_sufficient` to false when the evidence contains no product-specific or
-category-specific repair information; in that case return an empty `failure_modes`
-list rather than inventing entries.
-List every assumption you made in `assumptions`, in plain language.
-""".strip()
-
-
 COMPOSER_SYSTEM = f"""
 You write the customer-facing explanation for a warranty recommendation.
 
@@ -173,77 +135,6 @@ QUERY_PLANNER_SCHEMA = {
 
 _ORIGIN_ENUM = {"type": "string", "enum": ["sourced", "derived", "estimated"]}
 
-EXTRACTION_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "evidence_sufficient": {"type": "boolean"},
-        "failure_modes": {
-            "type": "array",
-            "maxItems": 6,
-            "items": {
-                "type": "object",
-                "properties": {
-                    "slug": {"type": "string"},
-                    "name": {"type": "string"},
-                    "component": {"type": ["string", "null"]},
-                    "description": {"type": ["string", "null"]},
-                    "annual_probability": {"type": "number", "minimum": 0, "maximum": 1},
-                    "probability_origin": _ORIGIN_ENUM,
-                    "cost": {
-                        "type": "object",
-                        "properties": {
-                            "currency": {"type": "string"},
-                            "minimum": {"type": "number", "minimum": 0},
-                            "typical": {"type": "number", "minimum": 0},
-                            "maximum": {"type": "number", "minimum": 0},
-                            "origin": _ORIGIN_ENUM,
-                            "parts_cost": {"type": ["number", "null"]},
-                            "labor_cost": {"type": ["number", "null"]},
-                            "note": {"type": ["string", "null"]},
-                        },
-                        "required": [
-                            "currency",
-                            "minimum",
-                            "typical",
-                            "maximum",
-                            "origin",
-                            "parts_cost",
-                            "labor_cost",
-                            "note",
-                        ],
-                        "additionalProperties": False,
-                    },
-                    "repair_difficulty": {"type": ["string", "null"]},
-                    "typical_repair_days": {"type": ["number", "null"]},
-                    "parts_availability": {"type": ["string", "null"]},
-                    "confidence": {"type": "number", "minimum": 0, "maximum": 1},
-                    "source_indices": {"type": "array", "items": {"type": "integer"}},
-                },
-                "required": [
-                    "slug",
-                    "name",
-                    "component",
-                    "description",
-                    "annual_probability",
-                    "probability_origin",
-                    "cost",
-                    "repair_difficulty",
-                    "typical_repair_days",
-                    "parts_availability",
-                    "confidence",
-                    "source_indices",
-                ],
-                "additionalProperties": False,
-            },
-        },
-        "assumptions": {"type": "array", "items": {"type": "string"}},
-        "warnings": {"type": "array", "items": {"type": "string"}},
-    },
-    "required": ["evidence_sufficient", "failure_modes", "assumptions", "warnings"],
-    "additionalProperties": False,
-}
-
-
 COMPOSER_SCHEMA = {
     "type": "object",
     "properties": {
@@ -251,83 +142,6 @@ COMPOSER_SCHEMA = {
         "reasons": {"type": "array", "items": {"type": "string"}, "maxItems": 4},
     },
     "required": ["summary", "reasons"],
-    "additionalProperties": False,
-}
-
-
-ESTIMATION_SYSTEM = f"""
-You estimate repair economics for a product when no usable public repair
-information could be retrieved for it.
-
-{LANGUAGE_RULE}
-
-This is explicitly an estimate from your general knowledge of the product class,
-not a claim about this specific model. Everything you return is labelled as an
-estimate before it reaches the customer, so be honest rather than confident:
-
-- Reason about the product CLASS, not the exact model. State the class you used
-  in `product_class` (for example "55-palcový QLED televízor strednej triedy").
-- List the failure modes that genuinely typify that class after the manufacturer's
-  warranty ends. Do not pad the list; three to five real ones beat six invented.
-- `annual_probability` is the chance in a single year of ownership, as a decimal.
-  Consumer electronics failure modes sit between 0.005 and 0.08 per year. Do not
-  exceed that without a specific, well-known defect in this class.
-- `cost` is the total repair cost in the requested currency at European service
-  rates, including parts and labour, as a plausible minimum, typical and maximum.
-- If you do not recognise the product class well enough to say anything useful,
-  return an empty `failure_modes` list. That is a valid and preferred answer.
-
-Never state or imply that these figures come from a source. Never name a shop, a
-price list, or a website.
-""".strip()
-
-
-ESTIMATION_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "product_class": {"type": "string"},
-        "failure_modes": {
-            "type": "array",
-            "maxItems": 6,
-            "items": {
-                "type": "object",
-                "properties": {
-                    "slug": {"type": "string"},
-                    "name": {"type": "string"},
-                    "component": {"type": ["string", "null"]},
-                    "description": {"type": ["string", "null"]},
-                    "annual_probability": {"type": "number", "minimum": 0, "maximum": 1},
-                    "cost": {
-                        "type": "object",
-                        "properties": {
-                            "currency": {"type": "string"},
-                            "minimum": {"type": "number", "minimum": 0},
-                            "typical": {"type": "number", "minimum": 0},
-                            "maximum": {"type": "number", "minimum": 0},
-                        },
-                        "required": ["currency", "minimum", "typical", "maximum"],
-                        "additionalProperties": False,
-                    },
-                    "repair_difficulty": {"type": ["string", "null"]},
-                    "typical_repair_days": {"type": ["number", "null"]},
-                    "confidence": {"type": "number", "minimum": 0, "maximum": 1},
-                },
-                "required": [
-                    "slug",
-                    "name",
-                    "component",
-                    "description",
-                    "annual_probability",
-                    "cost",
-                    "repair_difficulty",
-                    "typical_repair_days",
-                    "confidence",
-                ],
-                "additionalProperties": False,
-            },
-        },
-    },
-    "required": ["product_class", "failure_modes"],
     "additionalProperties": False,
 }
 

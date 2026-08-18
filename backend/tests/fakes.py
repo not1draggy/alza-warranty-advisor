@@ -21,60 +21,6 @@ DEFAULT_IDENTITY = {
 
 DEFAULT_QUERIES = {"queries": ["samsung nu8000 repair cost", "samsung nu8000 backlight failure"]}
 
-DEFAULT_EXTRACTION = {
-    "evidence_sufficient": True,
-    "failure_modes": [
-        {
-            "slug": "backlight-failure",
-            "name": "Porucha podsvietenia",
-            "component": "LED podsvietenie",
-            "description": "Obraz stmavne, no zvuk hrá ďalej.",
-            "annual_probability": 0.05,
-            "probability_origin": "sourced",
-            "cost": {
-                "currency": "EUR",
-                "minimum": 180.0,
-                "typical": 280.0,
-                "maximum": 420.0,
-                "origin": "sourced",
-                "parts_cost": 120.0,
-                "labor_cost": 140.0,
-                "note": None,
-            },
-            "repair_difficulty": "moderate",
-            "typical_repair_days": 5,
-            "parts_availability": "good",
-            "confidence": 0.8,
-            "source_indices": [0],
-        },
-        {
-            "slug": "power-board-failure",
-            "name": "Porucha napájacej dosky",
-            "component": "Napájacia doska",
-            "description": "Televízor sa vôbec nezapne.",
-            "annual_probability": 0.02,
-            "probability_origin": "estimated",
-            "cost": {
-                "currency": "EUR",
-                "minimum": 90.0,
-                "typical": 150.0,
-                "maximum": 240.0,
-                "origin": "sourced",
-                "parts_cost": 70.0,
-                "labor_cost": 80.0,
-                "note": None,
-            },
-            "repair_difficulty": "moderate",
-            "typical_repair_days": 4,
-            "parts_availability": "good",
-            "confidence": 0.6,
-            "source_indices": [1],
-        },
-    ],
-    "assumptions": ["Práca je ocenená sadzbou európskeho autorizovaného servisu."],
-    "warnings": [],
-}
-
 # The real model is instructed to answer in Slovak, so the fake does too — an
 # English fixture would hide a regression in the wording the customer reads.
 DEFAULT_NARRATIVE = {
@@ -82,37 +28,6 @@ DEFAULT_NARRATIVE = {
     "výrobcovej záruky vyžiada opravu a najčastejšou poruchou je podsvietenie "
     "obrazovky, ktorého oprava stojí okolo 280 EUR.",
     "reasons": ["Najčastejšia porucha stojí na oprave okolo 280 EUR."],
-}
-
-
-# What the model returns when nothing could be retrieved and it falls back to
-# general knowledge about the product class.
-DEFAULT_ESTIMATION = {
-    "product_class": "55-palcový QLED televízor strednej triedy",
-    "failure_modes": [
-        {
-            "slug": "panel-failure",
-            "name": "Porucha panela",
-            "component": "Zobrazovací panel",
-            "description": "Na obraze sa objavia pruhy alebo tmavé miesta.",
-            "annual_probability": 0.03,
-            "cost": {"currency": "EUR", "minimum": 250.0, "typical": 400.0, "maximum": 650.0},
-            "repair_difficulty": "hard",
-            "typical_repair_days": 7,
-            "confidence": 0.4,
-        },
-        {
-            "slug": "mainboard-failure",
-            "name": "Porucha základnej dosky",
-            "component": "Základná doska",
-            "description": "Televízor sa reštartuje alebo nereaguje na ovládač.",
-            "annual_probability": 0.02,
-            "cost": {"currency": "EUR", "minimum": 110.0, "typical": 180.0, "maximum": 300.0},
-            "repair_difficulty": "moderate",
-            "typical_repair_days": 5,
-            "confidence": 0.35,
-        },
-    ],
 }
 
 
@@ -217,10 +132,6 @@ class FakeLLM(LLMProvider):
             return self._overrides.get("components", DEFAULT_COMPONENT_ANALYSIS)
         if "architecture_notes" in properties:
             return self._overrides.get("classification", DEFAULT_CLASSIFICATION)
-        if "product_class" in properties:
-            return self._overrides.get("estimation", DEFAULT_ESTIMATION)
-        if "failure_modes" in properties:
-            return self._overrides.get("extraction", DEFAULT_EXTRACTION)
         if "summary" in properties:
             return self._overrides.get("narrative", DEFAULT_NARRATIVE)
         return self._overrides.get("identity", DEFAULT_IDENTITY)
