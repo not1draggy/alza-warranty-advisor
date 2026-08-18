@@ -40,12 +40,31 @@ async def capabilities(
 ) -> dict[str, Any]:
     """Lets the UI tell the user honestly what the system can and cannot do.
 
-    Reports provider names only — never keys.
+    Reports provider names and failure reasons only — never keys. A key being
+    present is not the same as a key that works, so this also reports what
+    happened on the last call: "configured" alone would have the interface invite
+    a customer to run an analysis that cannot succeed.
     """
+    fault = llm.configuration_fault
+    llm_block: dict[str, Any] = {
+        "configured": llm.configured,
+        "providers": llm.provider_names,
+        # unknown until a call has been made; ok or failing afterwards.
+        "status": "unknown" if llm.last_failure is None else "failing",
+    }
+    if llm.last_failure is not None:
+        llm_block["problem"] = {
+            "reason": llm.last_failure.reason.value,
+            "detail": str(llm.last_failure),
+            "needs_configuration": llm.last_failure.reason.is_configuration,
+        }
+
     return {
         "environment": settings.environment,
-        "llm": {"configured": llm.configured, "providers": llm.provider_names},
+        "llm": llm_block,
         "search": {"configured": search.configured, "providers": search.provider_names},
         "embeddings": {"configured": embeddings.configured},
-        "analysis_available": llm.configured and search.configured,
+        # A transient outage leaves this true: it clears on its own, and blocking
+        # the form would outlast the problem.
+        "analysis_available": llm.configured and search.configured and fault is None,
     }

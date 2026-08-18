@@ -165,7 +165,17 @@ export interface HistoryPage {
 
 export interface Capabilities {
   environment: string;
-  llm: { configured: boolean; providers: string[] };
+  llm: {
+    configured: boolean;
+    providers: string[];
+    status: "unknown" | "ok" | "failing";
+    /** Present once a call has actually failed. */
+    problem?: {
+      reason: string;
+      detail: string;
+      needs_configuration: boolean;
+    };
+  };
   search: { configured: boolean; providers: string[] };
   embeddings: { configured: boolean };
   analysis_available: boolean;

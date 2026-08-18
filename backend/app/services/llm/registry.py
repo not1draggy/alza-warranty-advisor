@@ -24,6 +24,10 @@ class LLMRouter(LLMProvider):
     def __init__(self, providers: list[LLMProvider]) -> None:
         self._providers = [p for p in providers if p.configured]
         self._fallback = UnavailableLLM(_NO_PROVIDER)
+        # Remembered so the system can report that it is broken before a customer
+        # spends a minute finding out. A key that is wrong is wrong every time, so
+        # one observed failure is enough to know; a success clears it.
+        self._last_failure: ProviderUnavailable | None = None
 
     @property
     def configured(self) -> bool:
@@ -33,13 +37,30 @@ class LLMRouter(LLMProvider):
     def provider_names(self) -> list[str]:
         return [p.name for p in self._providers]
 
+    @property
+    def last_failure(self) -> ProviderUnavailable | None:
+        """The failure from the most recent call, or None if it succeeded."""
+        return self._last_failure
+
+    @property
+    def configuration_fault(self) -> ProviderUnavailable | None:
+        """The last failure, but only if an operator has to change something.
+
+        A rate limit or an upstream outage clears on its own and must not put the
+        product into a "misconfigured" state.
+        """
+        failure = self._last_failure
+        if failure is not None and failure.reason.is_configuration:
+            return failure
+        return None
+
     async def _dispatch(self, method: str, **kwargs: Any) -> Any:
         if not self._providers:
             return await getattr(self._fallback, method)(**kwargs)
         failures: list[ProviderUnavailable] = []
         for provider in self._providers:
             try:
-                return await getattr(provider, method)(**kwargs)
+                result = await getattr(provider, method)(**kwargs)
             except ProviderUnavailable as exc:
                 logger.warning(
                     "llm_provider_failed",
@@ -48,14 +69,19 @@ class LLMRouter(LLMProvider):
                     error=str(exc),
                 )
                 failures.append(exc)
+            else:
+                self._last_failure = None
+                return result
         # A misconfigured key is the useful thing to report even if a later
         # provider failed for a duller reason.
-        for failure in failures:
-            if failure.reason.is_configuration:
-                raise failure
-        if failures:
-            raise failures[-1]
-        raise ProviderUnavailable(_NO_PROVIDER, reason=ProviderReason.NOT_CONFIGURED)
+        chosen = next(
+            (failure for failure in failures if failure.reason.is_configuration),
+            failures[-1] if failures else None,
+        )
+        if chosen is None:
+            chosen = ProviderUnavailable(_NO_PROVIDER, reason=ProviderReason.NOT_CONFIGURED)
+        self._last_failure = chosen
+        raise chosen
 
     async def complete_json(self, **kwargs: Any) -> dict[str, Any]:
         return await self._dispatch("complete_json", **kwargs)

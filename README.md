@@ -51,8 +51,14 @@ different host; that origin then has to appear in `CORS_ORIGINS`.
 * Health — <http://localhost:8000/api/v1/health>
 
 The stack starts without any provider keys. In that state it reports honestly
-that it cannot produce an estimate rather than inventing one; `GET
-/api/v1/capabilities` tells the UI which providers are live.
+that it cannot produce an estimate rather than inventing one.
+
+`GET /api/v1/capabilities` reports what the providers are actually doing, not
+just whether a key string is set — a key that is present but rejected leaves
+`llm.status: "failing"` with the provider's own message, and `analysis_available`
+false, so the form is disabled instead of inviting an analysis that cannot
+succeed. A transient outage is reported but does not disable anything, because it
+clears on its own.
 
 ### Minimum useful configuration
 
@@ -149,7 +155,7 @@ backend/
     schemas/      request/response contracts
     services/     LLM router, search router, embeddings, RAG store, cache, repository
   alembic/        migrations (pgvector extension + HNSW index)
-  tests/          262 tests
+  tests/          269 tests
 frontend/
   src/app/        routes: analysis, history
   src/components/ verdict, detail panels, SVG charts, form, progress
@@ -176,7 +182,7 @@ outcome columns and the rendered payload, so a cache hit is a single row read.
 | `GET` | `/api/v1/products` | Search products the system already knows |
 | `GET` | `/api/v1/products/{id}` | Known repair profile for a product |
 | `POST` | `/api/v1/auth/register` · `/login` · `GET /me` | Optional accounts for durable history |
-| `GET` | `/api/v1/health` · `/ready` · `/capabilities` | Liveness, readiness, configured providers |
+| `GET` | `/api/v1/health` · `/ready` · `/capabilities` | Liveness, readiness, provider state and the last provider fault |
 
 Errors share one envelope:
 

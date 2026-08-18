@@ -46,6 +46,11 @@ export default function HomePage() {
   }
 
   const providersMissing = capabilities && !capabilities.analysis_available;
+  // Reported only once a call has actually failed, so it names the real fault
+  // rather than guessing from which key happens to be set.
+  const problem = capabilities?.llm.problem?.needs_configuration
+    ? capabilities.llm.problem
+    : undefined;
 
   return (
     <div className="surface-grid">
@@ -75,10 +80,22 @@ export default function HomePage() {
           <div className="mt-4 flex gap-2.5 rounded-md border border-caution/40 bg-caution/[0.06] p-4 text-sm text-caution">
             <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
             <p className="text-pretty">
-              Táto inštancia nemá nastavený{" "}
-              {!capabilities?.llm.configured ? "jazykový model" : "vyhľadávač"}, takže
-              analýzu nemožno spustiť. Doplňte kľúče poskytovateľov do premenných
-              prostredia a reštartujte API.
+              {problem ? (
+                <>
+                  <span className="font-semibold">
+                    Analýzu nemožno spustiť — jazykový model neodpovedá.
+                  </span>{" "}
+                  {problem.detail} Po oprave <code>.env</code> reštartujte API
+                  príkazom <code>docker compose up -d --force-recreate api</code>.
+                </>
+              ) : (
+                <>
+                  Táto inštancia nemá nastavený{" "}
+                  {!capabilities?.llm.configured ? "jazykový model" : "vyhľadávač"},
+                  takže analýzu nemožno spustiť. Doplňte kľúče poskytovateľov do
+                  premenných prostredia a reštartujte API.
+                </>
+              )}
             </p>
           </div>
         )}

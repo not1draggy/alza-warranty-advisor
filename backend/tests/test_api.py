@@ -6,6 +6,7 @@ from typing import ClassVar
 import pytest
 from httpx import AsyncClient
 
+from app.core.errors import ProviderReason, ProviderUnavailable
 from tests.fakes import sample_search_payload
 
 ANALYSIS_PATH = "/api/v1/analyses"
@@ -46,6 +47,41 @@ class TestSystemEndpoints:
         assert payload["llm"]["configured"] is True
         assert payload["search"]["configured"] is True
         assert "key" not in json.dumps(payload).lower()
+
+    async def test_capabilities_report_a_broken_key_rather_than_just_a_present_one(
+        self, client: AsyncClient
+    ):
+        # A key being set is not the same as a key that works. Reporting only
+        # "configured" invites the customer into an analysis that cannot succeed.
+        payload = (await client.get("/api/v1/capabilities")).json()
+        assert payload["llm"]["status"] == "unknown"
+        assert payload["analysis_available"] is True
+
+        router = client._transport.app.state.llm  # type: ignore[attr-defined]
+        router._last_failure = ProviderUnavailable(
+            "ANTHROPIC_API_KEY was rejected by the Anthropic API.",
+            reason=ProviderReason.REJECTED_CREDENTIALS,
+        )
+
+        payload = (await client.get("/api/v1/capabilities")).json()
+        assert payload["llm"]["status"] == "failing"
+        assert payload["llm"]["problem"]["needs_configuration"] is True
+        assert "ANTHROPIC_API_KEY" in payload["llm"]["problem"]["detail"]
+        # The form is disabled, so nobody waits through a doomed analysis.
+        assert payload["analysis_available"] is False
+
+    async def test_a_transient_outage_does_not_disable_the_product(self, client: AsyncClient):
+        router = client._transport.app.state.llm  # type: ignore[attr-defined]
+        router._last_failure = ProviderUnavailable(
+            "Claude is rate limited; try again shortly.",
+            reason=ProviderReason.RATE_LIMITED,
+        )
+
+        payload = (await client.get("/api/v1/capabilities")).json()
+        assert payload["llm"]["status"] == "failing"
+        assert payload["llm"]["problem"]["needs_configuration"] is False
+        # It clears on its own; locking the form would outlast the problem.
+        assert payload["analysis_available"] is True
 
     async def test_security_headers_are_present(self, client: AsyncClient):
         response = await client.get("/api/v1/health")

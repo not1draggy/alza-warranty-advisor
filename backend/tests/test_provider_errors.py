@@ -111,3 +111,61 @@ def test_connection_errors_are_not_status_errors():
     # configuration problem.
     request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
     assert not isinstance(APIConnectionError(request=request), APIStatusError)
+
+
+class TestRouterMemory:
+    """The router remembers the last outcome so the system can warn up front.
+
+    A key that is wrong is wrong on every call, so one observed failure is enough
+    to stop inviting customers into an analysis that cannot succeed.
+    """
+
+    def working(self) -> LLMRouter:
+        from tests.fakes import FakeLLM
+
+        return LLMRouter([FakeLLM()])
+
+    async def test_nothing_is_remembered_before_the_first_call(self):
+        assert self.working().last_failure is None
+
+    async def test_a_success_leaves_no_fault(self):
+        router = self.working()
+        await router.complete_json(system="s", user="u", schema={"properties": {"queries": {}}})
+        assert router.last_failure is None
+        assert router.configuration_fault is None
+
+    async def test_a_rejected_key_is_remembered_as_a_configuration_fault(self):
+        router = LLMRouter(
+            [
+                Failing(
+                    "anthropic",
+                    ProviderUnavailable("key rejected", reason=ProviderReason.REJECTED_CREDENTIALS),
+                )
+            ]
+        )
+        with pytest.raises(ProviderUnavailable):
+            await router.complete_json(system="s", user="u", schema={"properties": {}})
+        assert router.configuration_fault is not None
+        assert "key rejected" in str(router.configuration_fault)
+
+    async def test_a_transient_outage_is_not_a_configuration_fault(self):
+        # Blocking the form on a rate limit would outlast the problem.
+        router = LLMRouter(
+            [Failing("a", ProviderUnavailable("slow down", reason=ProviderReason.RATE_LIMITED))]
+        )
+        with pytest.raises(ProviderUnavailable):
+            await router.complete_json(system="s", user="u", schema={"properties": {}})
+        assert router.last_failure is not None
+        assert router.configuration_fault is None
+
+    async def test_a_later_success_clears_the_fault(self):
+        from tests.fakes import FakeLLM
+
+        broken = Failing(
+            "anthropic", ProviderUnavailable("rejected", reason=ProviderReason.REJECTED_CREDENTIALS)
+        )
+        router = LLMRouter([broken, FakeLLM()])
+        # The second provider answers, so the pipeline never actually failed.
+        await router.complete_json(system="s", user="u", schema={"properties": {"queries": {}}})
+        assert router.last_failure is None
+        assert router.configuration_fault is None

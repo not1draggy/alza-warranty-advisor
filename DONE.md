@@ -47,7 +47,7 @@ built and how it was verified.
       PostgreSQL + pgvector, frontend lint/typecheck/build, and both Docker
       images built with layer caching.
 
-- [x] **tests pass** — 262 tests. Probability and cost mathematics, confidence
+- [x] **tests pass** — 269 tests. Probability and cost mathematics, confidence
       scoring, source classification, the injection guard, extraction clamping,
       narrative verification, Slovak noun forms and number parsing, search
       de-duplication, provider failover, the orchestrator's degraded paths, and
@@ -76,7 +76,10 @@ built and how it was verified.
       verdict so nothing depends on colour, and `prefers-reduced-motion` support.
 
 - [x] **monitoring** — `/health`, `/ready` (checks database and cache) and
-      `/capabilities` (reports configured providers without exposing keys), plus
+      `/capabilities`, which reports what the providers are actually doing rather
+      than only whether a key is set: a rejected key surfaces as `failing` with
+      the provider's own message and disables the form, while a transient outage
+      is reported without disabling anything. Keys are never exposed. Plus
       per-request duration and status logging and container health checks.
 
 - [x] **logging** — structlog with JSON output in production, request ids

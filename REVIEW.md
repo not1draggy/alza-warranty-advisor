@@ -117,6 +117,14 @@ configuration fault ahead of a duller failure from a second provider, and the
 verdict is `service_unavailable` — a separate state from having looked and found
 nothing. The card names the variable to set and shows the provider's own message.
 
+The same mistake was in `/capabilities`, which reported `configured: true` for a
+key that was merely *present*. The interface therefore enabled the form and let
+the customer wait out an analysis that could never succeed. The router now
+remembers the last outcome — a wrong key is wrong every time, so one observed
+failure is enough — and `/capabilities` reports it. A configuration fault
+disables the form and names itself; a rate limit or an outage is reported but
+changes nothing, since blocking on it would outlast the problem.
+
 ## Deliberate decisions worth stating
 
 **A labelled estimate rather than a dead end.** When nothing usable is retrieved,
