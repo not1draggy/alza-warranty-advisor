@@ -151,6 +151,46 @@ at all, the router's fallback raised outside the block that records failures, so
 `/capabilities` reported `status: "unknown"` for a state it knew. It is recorded
 like any other failure now.
 
+### 13. What a review of the estimate work found
+
+The two findings above were caught by chasing hunches. A proper review of the
+same four commits found six more, three of them serious. Worth recording because
+they cluster: every one is the estimate being treated as if it were knowledge.
+
+**An estimate deleted what had been learned.** `persist_failure_modes` *replaces*
+a product's catalogue — modes whose slug is absent are deleted along with their
+prices and citations. Fallback estimates went through it, so one estimate run
+permanently destroyed the sourced failure modes an earlier run had recorded. It
+would only have shown up later, in `GET /products/{id}`. Estimates are no longer
+persisted at all: they are a stopgap for one customer, not something learned.
+
+**Invented numbers could produce a firm "buy it".** `MAX_MODELLED_CONFIDENCE` was
+0.35 and `MIN_CONFIDENCE_FOR_RECOMMENDATION` is 0.35, and the check between them
+is a strict `<`. A fully modelled answer therefore landed exactly on the boundary
+and escaped the softening, so `RECOMMENDED` could be returned off figures that
+trace to nothing. `decide_verdict` now refuses `RECOMMENDED` on `MODELLED`
+evidence outright, rather than relying on two independently tuned constants
+staying in the right order.
+
+**A configuration fault locked the product permanently.** `analysis_available:
+false` disables the only interface that can make an LLM call, and the remembered
+fault only cleared on a successful one. After a 402 the product stayed dead even
+once credit was restored, until the process restarted. The memory now expires.
+
+The rest were smaller: duplicate slugs from the estimate would have collided in
+the economics dict and then violated `uq_failure_mode_product_slug`; sorting only
+the ends of a cost range left `typical` above `maximum` for an answer like
+100/500/200; counting only `sourced` costs made `MODELLED` cover cited answers
+with derived figures, so the interface claimed "none of these numbers came from a
+source" beside working citation links; the Sources card said every figure traced
+to those pages even when the estimate had supplied all of them; and `llm.status`
+could never be `"ok"` despite the type saying it could.
+
+`tests/test_review_findings.py` covers these. Writing them caught a further
+mistake of my own: the first version of the recommendation test used economics
+whose ratio was 1.0, which is `NEUTRAL` regardless, so it passed without
+exercising the guard at all.
+
 ## Deliberate decisions worth stating
 
 **A labelled estimate rather than a dead end.** When nothing usable is retrieved,

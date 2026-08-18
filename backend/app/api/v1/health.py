@@ -49,8 +49,8 @@ async def capabilities(
     llm_block: dict[str, Any] = {
         "configured": llm.configured,
         "providers": llm.provider_names,
-        # unknown until a call has been made; ok or failing afterwards.
-        "status": "unknown" if llm.last_failure is None else "failing",
+        # unknown before any call, ok after a good one, failing while a fault stands.
+        "status": llm.status,
     }
     if llm.last_failure is not None:
         llm_block["problem"] = {

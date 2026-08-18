@@ -272,12 +272,17 @@ class AnalysisOrchestrator:
             logger.warning("analysis_not_persisted", reason="service_unavailable")
             await deps.session.commit()
         else:
-            await repository.persist_failure_modes(
-                deps.session,
-                product=product,
-                modes=extraction.failure_modes,
-                sources_by_index=chunk_sources,
-            )
+            if confidence.evidence_level is not EvidenceLevel.MODELLED:
+                # The stored catalogue is what we have learned about this product.
+                # An estimate is a stopgap for one customer, and persisting it
+                # would delete the sourced failure modes, prices and citations an
+                # earlier run recorded — `persist_failure_modes` replaces the set.
+                await repository.persist_failure_modes(
+                    deps.session,
+                    product=product,
+                    modes=extraction.failure_modes,
+                    sources_by_index=chunk_sources,
+                )
             await repository.save_analysis(
                 deps.session,
                 key=key,

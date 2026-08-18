@@ -396,6 +396,10 @@ function ConfidenceCard({ result }: { result: AnalysisResult }) {
 }
 
 function SourcesCard({ result }: { result: AnalysisResult }) {
+  // Nothing here backs a figure when the answer came from the estimate, so the
+  // card must not claim the numbers trace to these pages.
+  const isEstimate = result.confidence.evidence_level === "modelled";
+
   if (result.sources.length === 0) {
     return (
       <Card>
@@ -414,7 +418,9 @@ function SourcesCard({ result }: { result: AnalysisResult }) {
       <CardHeader>
         <CardTitle>Zdroje</CardTitle>
         <CardDescription>
-          Každé číslo vyššie sa dá dohľadať na jednej z týchto stránok.
+          {isEstimate
+            ? "Tieto stránky sme našli, ale nebola v nich cena opravy, ktorú by sme mohli použiť. Čísla vyššie sú odhad."
+            : "Každé číslo vyššie sa dá dohľadať na jednej z týchto stránok."}
         </CardDescription>
       </CardHeader>
       <CardContent>

@@ -1,5 +1,6 @@
 """Provider selection with automatic failover."""
 
+from time import monotonic
 from typing import Any
 
 from app.core.config import Settings
@@ -15,6 +16,11 @@ _NO_PROVIDER = (
     "No language model is configured. Set ANTHROPIC_API_KEY (preferred) or OPENAI_API_KEY."
 )
 
+# How long a fault is treated as current. Long enough that a customer is not sent
+# into an analysis that cannot work, short enough that a restored key or a topped
+# up balance is noticed without restarting the process.
+FAULT_MEMORY_SECONDS = 120.0
+
 
 class LLMRouter(LLMProvider):
     """Tries providers in order and falls through on availability errors."""
@@ -28,6 +34,8 @@ class LLMRouter(LLMProvider):
         # spends a minute finding out. A key that is wrong is wrong every time, so
         # one observed failure is enough to know; a success clears it.
         self._last_failure: ProviderUnavailable | None = None
+        self._failed_at = 0.0
+        self._succeeded = False
 
     @property
     def configured(self) -> bool:
@@ -39,8 +47,24 @@ class LLMRouter(LLMProvider):
 
     @property
     def last_failure(self) -> ProviderUnavailable | None:
-        """The failure from the most recent call, or None if it succeeded."""
+        """The remembered failure, or None once it has gone stale.
+
+        The memory expires because a configuration fault disables the very form
+        that would produce the next call: without an expiry, restoring credit or
+        fixing a key could not be noticed until the process restarted.
+        """
+        if self._last_failure is None:
+            return None
+        if monotonic() - self._failed_at > FAULT_MEMORY_SECONDS:
+            return None
         return self._last_failure
+
+    @property
+    def status(self) -> str:
+        """unknown before any call, ok after a good one, failing while a fault stands."""
+        if self.last_failure is not None:
+            return "failing"
+        return "ok" if self._succeeded else "unknown"
 
     @property
     def configuration_fault(self) -> ProviderUnavailable | None:
@@ -49,10 +73,14 @@ class LLMRouter(LLMProvider):
         A rate limit or an upstream outage clears on its own and must not put the
         product into a "misconfigured" state.
         """
-        failure = self._last_failure
+        failure = self.last_failure
         if failure is not None and failure.reason.is_configuration:
             return failure
         return None
+
+    def _record_failure(self, failure: ProviderUnavailable) -> None:
+        self._last_failure = failure
+        self._failed_at = monotonic()
 
     async def _dispatch(self, method: str, **kwargs: Any) -> Any:
         if not self._providers:
@@ -61,7 +89,7 @@ class LLMRouter(LLMProvider):
             try:
                 return await getattr(self._fallback, method)(**kwargs)
             except ProviderUnavailable as exc:
-                self._last_failure = exc
+                self._record_failure(exc)
                 raise
         failures: list[ProviderUnavailable] = []
         for provider in self._providers:
@@ -77,6 +105,7 @@ class LLMRouter(LLMProvider):
                 failures.append(exc)
             else:
                 self._last_failure = None
+                self._succeeded = True
                 return result
         # A misconfigured key is the useful thing to report even if a later
         # provider failed for a duller reason.
@@ -86,7 +115,7 @@ class LLMRouter(LLMProvider):
         )
         if chosen is None:
             chosen = ProviderUnavailable(_NO_PROVIDER, reason=ProviderReason.NOT_CONFIGURED)
-        self._last_failure = chosen
+        self._record_failure(chosen)
         raise chosen
 
     async def complete_json(self, **kwargs: Any) -> dict[str, Any]:

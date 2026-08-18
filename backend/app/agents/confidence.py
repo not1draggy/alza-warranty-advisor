@@ -53,6 +53,12 @@ def determine_evidence_level(
         return EvidenceLevel.MODELLED if all_estimated else EvidenceLevel.NONE
 
     sourced_costs = sum(1 for mode in failure_modes if mode.cost.origin is ValueOrigin.SOURCED)
+    # A derived cost was computed from figures that were read off a page, so it is
+    # not the model talking to itself. MODELLED claims "none of this came from a
+    # source", which would contradict the citations shown beside it.
+    grounded_costs = sourced_costs + sum(
+        1 for mode in failure_modes if mode.cost.origin is ValueOrigin.DERIVED
+    )
     sourced_probabilities = sum(
         1 for mode in failure_modes if mode.probability_origin is ValueOrigin.SOURCED
     )
@@ -60,9 +66,9 @@ def determine_evidence_level(
 
     if sourced_costs >= 2 and high_quality_domains >= 2 and sourced_probabilities >= 1:
         return EvidenceLevel.VERIFIED
-    if sourced_costs >= 1:
+    if grounded_costs >= 1:
         return EvidenceLevel.PARTIAL
-    # Pages were retrieved but no price in them supports a figure, so whatever is
+    # Pages were retrieved but nothing in them supports a figure, so whatever is
     # being reported rests on the model rather than on what was read.
     return EvidenceLevel.MODELLED
 

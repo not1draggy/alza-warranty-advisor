@@ -58,9 +58,11 @@ class TestSystemEndpoints:
         assert payload["analysis_available"] is True
 
         router = client._transport.app.state.llm  # type: ignore[attr-defined]
-        router._last_failure = ProviderUnavailable(
-            "ANTHROPIC_API_KEY was rejected by the Anthropic API.",
-            reason=ProviderReason.REJECTED_CREDENTIALS,
+        router._record_failure(
+            ProviderUnavailable(
+                "ANTHROPIC_API_KEY was rejected by the Anthropic API.",
+                reason=ProviderReason.REJECTED_CREDENTIALS,
+            )
         )
 
         payload = (await client.get("/api/v1/capabilities")).json()
@@ -72,9 +74,11 @@ class TestSystemEndpoints:
 
     async def test_a_transient_outage_does_not_disable_the_product(self, client: AsyncClient):
         router = client._transport.app.state.llm  # type: ignore[attr-defined]
-        router._last_failure = ProviderUnavailable(
-            "Claude is rate limited; try again shortly.",
-            reason=ProviderReason.RATE_LIMITED,
+        router._record_failure(
+            ProviderUnavailable(
+                "Claude is rate limited; try again shortly.",
+                reason=ProviderReason.RATE_LIMITED,
+            )
         )
 
         payload = (await client.get("/api/v1/capabilities")).json()

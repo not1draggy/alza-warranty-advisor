@@ -78,6 +78,7 @@ class EstimationAgent:
 def _to_failure_modes(raw: list[dict], currency: str) -> list[ExtractedFailureMode]:
     """Clamp the model's answer and stamp every value as an estimate."""
     modes: list[ExtractedFailureMode] = []
+    seen_slugs: set[str] = set()
     for item in raw:
         name = str(item.get("name") or "").strip()
         cost = item.get("cost") or {}
@@ -86,14 +87,22 @@ def _to_failure_modes(raw: list[dict], currency: str) -> list[ExtractedFailureMo
         if not name or typical is None or probability is None:
             continue
 
+        # Slugs key the economics dict and are unique per product in the schema,
+        # so a repeated one would lose a mode silently and then fail the insert.
+        slug = slugify(str(item.get("slug") or "").strip() or name)
+        if not slug or slug in seen_slugs:
+            continue
+        seen_slugs.add(slug)
+
         minimum = _positive(cost.get("minimum")) or typical
         maximum = _positive(cost.get("maximum")) or typical
-        # A model that returns an inverted range is describing the same two numbers.
-        low, high = sorted((minimum, maximum))
+        # All three are sorted together: an answer of 100/500/200 is an ordering
+        # mistake, and repairing only the ends would leave typical above maximum.
+        low, mid, high = sorted((minimum, typical, maximum))
 
         modes.append(
             ExtractedFailureMode(
-                slug=str(item.get("slug") or "").strip() or slugify(name),
+                slug=slug,
                 name=name,
                 component=item.get("component"),
                 description=item.get("description"),
@@ -104,7 +113,7 @@ def _to_failure_modes(raw: list[dict], currency: str) -> list[ExtractedFailureMo
                 cost=CostEvidence(
                     currency=currency,
                     minimum=min(low, MAX_TYPICAL_COST),
-                    typical=min(typical, MAX_TYPICAL_COST),
+                    typical=min(mid, MAX_TYPICAL_COST),
                     maximum=min(high, MAX_TYPICAL_COST),
                     origin=ValueOrigin.ESTIMATED,
                     note="Odhad pre triedu produktu, nie cena z konkrétneho zdroja.",

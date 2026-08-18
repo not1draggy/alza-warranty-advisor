@@ -215,6 +215,12 @@ def decide_verdict(
             "Nenašli sme ceny opráv priamo pre tento produkt; použili sme priemery "
             "za kategóriu a sú označené ako odhad."
         )
+        # Never a firm "buy it" off figures that trace to nothing. This does not
+        # rely on the confidence cap sitting below the threshold above: tying two
+        # independently tuned constants together is exactly how that guarantee
+        # would quietly stop holding.
+        if verdict is Verdict.RECOMMENDED:
+            verdict = Verdict.NEUTRAL
 
     return verdict, reasons
 

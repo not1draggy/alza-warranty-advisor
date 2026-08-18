@@ -47,7 +47,7 @@ built and how it was verified.
       PostgreSQL + pgvector, frontend lint/typecheck/build, and both Docker
       images built with layer caching.
 
-- [x] **tests pass** — 272 tests. Probability and cost mathematics, confidence
+- [x] **tests pass** — 284 tests. Probability and cost mathematics, confidence
       scoring, source classification, the injection guard, extraction clamping,
       narrative verification, Slovak noun forms and number parsing, search
       de-duplication, provider failover, the orchestrator's degraded paths, and

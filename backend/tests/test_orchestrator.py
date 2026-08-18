@@ -178,6 +178,37 @@ class TestDegradedPaths:
         assert any("ANTHROPIC_API_KEY" in warning for warning in result.warnings)
         assert result.failure_modes == []
 
+    async def test_an_estimate_never_overwrites_what_was_learned(self, session, settings):
+        # persist_failure_modes replaces a product's catalogue, deleting rows whose
+        # slug is absent. An estimate run therefore used to wipe the sourced modes,
+        # prices and citations an earlier run had recorded — silent data loss that
+        # only showed up later in GET /products/{id}.
+        import sqlalchemy as sa
+
+        from app.db.models import FailureMode
+
+        await build_orchestrator(session, settings).analyze(request())
+        sourced = set((await session.scalars(sa.select(FailureMode.slug))).all())
+        assert sourced, "the sourced run should have stored a catalogue"
+
+        # Now an analysis of the same product where extraction finds nothing in
+        # the evidence, so the class estimate takes over. (Thin search results
+        # would not do it: retrieval is product-scoped and would return the
+        # passages the first run stored.)
+        empty_extraction = {
+            "evidence_sufficient": False,
+            "failure_modes": [],
+            "assumptions": [],
+            "warnings": [],
+        }
+        estimated = await build_orchestrator(
+            session, settings, llm=FakeLLM(overrides={"extraction": empty_extraction})
+        ).analyze(request(warranty_price=41.0))
+        assert estimated.confidence.evidence_level is EvidenceLevel.MODELLED
+
+        after = set((await session.scalars(sa.select(FailureMode.slug))).all())
+        assert sourced <= after, "the sourced catalogue must survive an estimate run"
+
     async def test_a_provider_fault_is_never_cached(self, session, settings):
         # The analysis cache outlives the fault. Storing a failed call would keep
         # serving it for the whole TTL, so fixing the key would appear to do
