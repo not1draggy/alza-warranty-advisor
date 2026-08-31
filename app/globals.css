@@ -1,0 +1,347 @@
+@import 'tailwindcss';
+
+/* ---------------------------------------------------------------------------
+   DESIGN TOKENS
+   Deväť farieb. Jedno písmo. Dva polomery. Pridanie desiatej hodnoty
+   vyžaduje odôvodnenie v docs/DESIGN.md.
+
+   Predvolené palety Tailwindu sú vypnuté (`initial`), aby sa farba, tieň
+   alebo veľkosť písma mimo tohto systému nedali použiť ani omylom.
+--------------------------------------------------------------------------- */
+
+@theme {
+  --color-*: initial;
+  --font-*: initial;
+  --text-*: initial;
+  --shadow-*: initial;
+  --inset-shadow-*: initial;
+  --drop-shadow-*: initial;
+  --radius-*: initial;
+  --ease-*: initial;
+
+  --color-ink: #191713;
+  --color-ink-soft: #3a362f;
+  --color-stone: #67625a;
+  --color-paper: #e6e3dc;
+  --color-bone: #f1efe9;
+  --color-evergreen: #2c3b31;
+  --color-evergreen-hi: #3a4e40;
+  --color-rule: rgba(25, 23, 19, 0.14);
+  --color-rule-dark: rgba(230, 227, 220, 0.16);
+
+  --font-serif: var(--font-abex), Georgia, 'Times New Roman', serif;
+
+  --radius-press: 4px;
+
+  --ease-brand: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --dur-fast: 180ms;
+  --dur: 280ms;
+  --dur-slow: 520ms;
+
+  --breakpoint-*: initial;
+  --breakpoint-md: 48rem;
+  --breakpoint-lg: 64rem;
+}
+
+/* ---------------------------------------------------------------------------
+   ZÁKLAD
+--------------------------------------------------------------------------- */
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    font-optical-sizing: auto;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-serif);
+    font-weight: 400;
+    font-size: 17px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  p,
+  figure,
+  blockquote,
+  ul,
+  ol,
+  dl,
+  dd {
+    margin: 0;
+  }
+
+  ul,
+  ol {
+    padding: 0;
+    list-style: none;
+  }
+
+  img,
+  svg,
+  video {
+    display: block;
+    max-width: 100%;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  button {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+  }
+
+  /* Bez monospace kdekoľvek. Token sa odlíši rezom, nie rodinou písma. */
+  code,
+  kbd,
+  samp,
+  pre {
+    font-family: inherit;
+    font-size: inherit;
+    font-weight: 600;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 3px;
+  }
+
+  .on-dark :focus-visible,
+  .on-dark:focus-visible {
+    outline-color: var(--color-paper);
+  }
+
+  ::selection {
+    background-color: var(--color-evergreen);
+    color: var(--color-bone);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   TYPOGRAFICKÁ ŠKÁLA
+   Mobile-first. Hodnoty presne podľa špecifikácie, prepínač na 48rem.
+--------------------------------------------------------------------------- */
+
+@layer components {
+  .t-display {
+    font-size: 40px;
+    line-height: 1.08;
+    letter-spacing: -0.015em;
+    font-weight: 400;
+  }
+
+  .t-h1 {
+    font-size: 34px;
+    line-height: 1.12;
+    font-weight: 400;
+  }
+
+  .t-h2 {
+    font-size: 27px;
+    line-height: 1.18;
+    font-weight: 400;
+  }
+
+  .t-h3 {
+    font-size: 21px;
+    line-height: 1.3;
+    font-weight: 400;
+  }
+
+  .t-lead {
+    font-size: 19px;
+    line-height: 1.6;
+    color: var(--color-ink-soft);
+  }
+
+  .t-body {
+    font-size: 17px;
+    line-height: 1.65;
+  }
+
+  .t-small {
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--color-stone);
+  }
+
+  .t-micro {
+    font-size: 13px;
+    line-height: 1.4;
+  }
+
+  @media (width >= 48rem) {
+    .t-display {
+      font-size: 76px;
+      line-height: 1.02;
+      letter-spacing: -0.02em;
+    }
+
+    .t-h1 {
+      font-size: 56px;
+      line-height: 1.06;
+      letter-spacing: -0.015em;
+    }
+
+    .t-h2 {
+      font-size: 40px;
+      line-height: 1.12;
+      letter-spacing: -0.01em;
+    }
+
+    .t-h3 {
+      font-size: 26px;
+      line-height: 1.25;
+    }
+
+    .t-lead {
+      font-size: 21px;
+      line-height: 1.6;
+    }
+
+    .t-body {
+      font-size: 18px;
+      line-height: 1.65;
+    }
+
+    .t-small {
+      font-size: 15px;
+      line-height: 1.55;
+    }
+  }
+
+  /* Miera riadku */
+  .measure-display {
+    max-width: 16ch;
+  }
+
+  .measure-lead {
+    max-width: 52ch;
+  }
+
+  .measure-body {
+    max-width: 68ch;
+  }
+
+  /* --------------------------------------------------------------------
+     ROZLOŽENIE
+  -------------------------------------------------------------------- */
+
+  .shell {
+    width: 100%;
+    max-width: 1240px;
+    margin-inline: auto;
+    padding-inline: 24px;
+  }
+
+  .column {
+    max-width: 720px;
+  }
+
+  .band {
+    padding-block: 88px;
+  }
+
+  .band-minor {
+    padding-block: 64px;
+  }
+
+  @media (width >= 48rem) {
+    .shell {
+      padding-inline: 48px;
+    }
+
+    .band {
+      padding-block: 160px;
+    }
+
+    .band-minor {
+      padding-block: 112px;
+    }
+  }
+
+  /* --------------------------------------------------------------------
+     AKCIE
+  -------------------------------------------------------------------- */
+
+  .action-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 52px;
+    padding-inline: 28px;
+    border-radius: var(--radius-press);
+    background-color: var(--color-evergreen);
+    color: var(--color-bone);
+    font-size: 17px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    transition: background-color var(--dur-fast) var(--ease-brand);
+  }
+
+  .action-primary:hover {
+    background-color: var(--color-evergreen-hi);
+  }
+
+  .action-secondary {
+    display: inline-block;
+    color: var(--color-ink);
+    font-size: 17px;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 6px;
+    text-decoration-color: var(--color-stone);
+    transition: text-decoration-color var(--dur-fast) var(--ease-brand);
+  }
+
+  .action-secondary:hover {
+    text-decoration-color: var(--color-ink);
+  }
+
+  .on-dark .action-secondary {
+    color: var(--color-paper);
+    text-decoration-color: var(--color-rule-dark);
+  }
+
+  .on-dark .action-secondary:hover {
+    text-decoration-color: var(--color-paper);
+  }
+}
